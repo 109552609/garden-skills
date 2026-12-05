@@ -6,7 +6,7 @@
 非官方说明片，事实与数字均来自该文档（2026-12 抓取）。画面里的仓库名、PR 号是示例。
 
 - 视频：`claude-projects.mp4`（60.000 s · 1920×1080 · 30 fps · H.264 + AAC）
-- 海报：`poster.png`（第 57 秒，字标与文档卡片）
+- 海报：`poster.png`（第 58 秒，字标与文档卡片）
 - 源码：`source/`（`index.html`、`timeline.js`、`score.mjs`、`build.sh`、字体）
 - 需求单：`brief.md` · 审片记录：`qa/review_log.md`
 
@@ -36,7 +36,7 @@ sh build.sh --subframes 2 --workers 3
 响度 / 真峰）。它默认在仓库里找 `skills/motion-showreel`；换目录用
 `SKILL=/path/to/motion-showreel sh build.sh`。
 
-字体：Instrument Sans、JetBrains Mono、Noto Sans SC 子集（全片 351 个字符，100 KB），
+字体：Instrument Sans、JetBrains Mono、Noto Sans SC 子集（全片 354 个字符，100 KB），
 OFL，自托管在 `source/fonts/`；改中文文案后要重做子集，见 `source/fonts/README.md`。
 
 音色：低音踏板 + 钟表滴答 + 木鱼，120 BPM，切点即小节线；母带 −14 LUFS、真峰 −1.4 dBFS。
