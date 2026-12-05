@@ -1,0 +1,1041 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>motion-showreel — 技能短片</title>
+<style>
+  @font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-style: normal; font-display: block; }
+  @font-face { font-family: "Noto Sans SC"; src: url(fonts/noto-sans-sc-subset.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  html, body { margin: 0; background: #F3F1EA; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module" src="./preview.js"></script>
+<script type="module">
+import { DUR, PANELS, CUES, FPS } from './timeline.js';
+import { TAU, seg, lerp, clamp, ease, snap, glide, spring, pulse, shake, stageSize, setupCanvas, loadFonts, hash } from './motion.js';
+
+const { W, H } = stageSize();
+const ctx = setupCanvas(document.getElementById('c'), W, H);
+const S = Math.min(W / 1920, H / 1080);
+const M = Math.round(64 * S);
+
+const C = {
+  paper: '#F3F1EA',
+  ink: '#14150F',
+  green: '#0E7A4A',
+  tint: '#DCE7D8',
+  white: '#FFFFFF',
+  grey: '#8A887C',
+  dark: '#101210',
+  hair: 'rgba(20,21,15,0.16)',
+  hair2: 'rgba(20,21,15,0.30)',
+  soft: 'rgba(20,21,15,0.05)',
+};
+
+const D = (w, px) => `${w} ${Math.round(px * S)}px "Instrument Sans", "Noto Sans SC", "Helvetica Neue", sans-serif`;
+const MONO = (w, px) => `${w} ${Math.round(px * S)}px "JetBrains Mono", "Noto Sans SC", monospace`;
+
+// ── primitives ─────────────────────────────────────────────────────────────
+function T(str, x, y, font, color, o = {}) {
+  ctx.save();
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = o.align || 'left';
+  ctx.textBaseline = o.baseline || 'alphabetic';
+  ctx.letterSpacing = o.spacing || '0px';
+  if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+function measure(str, font, spacing = '0px') {
+  ctx.save(); ctx.font = font; ctx.letterSpacing = spacing;
+  const w = ctx.measureText(str).width; ctx.restore(); return w;
+}
+function wrap(str, maxW, font, spacing = '0px') {
+  ctx.save(); ctx.font = font; ctx.letterSpacing = spacing;
+  const lines = [];
+  for (const para of str.split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      const test = cur + ch;
+      if (cur && ctx.measureText(test).width > maxW) {
+        if ('，。、；：？！）」』%'.includes(ch)) { lines.push(cur + ch); cur = ''; }
+        else { lines.push(cur); cur = ch; }
+      } else cur = test;
+    }
+    if (cur) lines.push(cur);
+  }
+  ctx.restore(); return lines;
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, Math.max(w, 0.01), Math.max(h, 0.01), r); }
+function rule(x1, y1, x2, y2, color = C.hair, lw = 1) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw * S;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+}
+function reveal(str, x, baseline, px, font, k, color, o = {}) {
+  if (k <= 0.002) return;
+  const size = px * S;
+  const w = measure(str, font, o.spacing);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 6 * S, baseline - size * 0.98, w + 12 * S, size * 1.26 * k);
+  ctx.clip();
+  T(str, x, baseline, font, color, o);
+  ctx.restore();
+}
+function chip(str, x, y, active = false) {
+  const f = MONO(600, 12.5);
+  const w = measure(str, f, '0.08em') + 26 * S;
+  const h = 30 * S;
+  rr(x, y, w, h, h / 2);
+  ctx.strokeStyle = active ? C.green : 'rgba(20,21,15,0.28)'; ctx.lineWidth = 1 * S; ctx.stroke();
+  if (active) { ctx.fillStyle = C.tint; ctx.fill(); }
+  T(str, x + 13 * S, y + h * 0.69, f, active ? C.green : C.ink, { spacing: '0.08em' });
+  return w;
+}
+function pad2(n) { return String(n).padStart(2, '0'); }
+function timecode(t) {
+  const tt = Math.max(0, t);
+  const hh = Math.floor(tt / 3600), mm = Math.floor(tt / 60) % 60, ss = Math.floor(tt) % 60;
+  const ff = Math.floor((tt * FPS + 1e-6)) % FPS;
+  return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}:${pad2(ff)}`;
+}
+function chapterAt(t) {
+  let i = 0;
+  for (let k = 0; k < PANELS.length; k++) if (t >= PANELS[k].t) i = k;
+  return { i, p: PANELS[i] };
+}
+
+// ── chrome ─────────────────────────────────────────────────────────────────
+function chrome(t, dark = false) {
+  const ink = dark ? 'rgba(243,241,234,0.86)' : C.ink;
+  const dim = dark ? 'rgba(243,241,234,0.42)' : C.grey;
+  const line = dark ? 'rgba(243,241,234,0.20)' : C.hair;
+  T(timecode(t), M, 56 * S, MONO(600, 13), dark ? '#7FD3A8' : C.green, { spacing: '0.04em' });
+  rule(M, 78 * S, W - M, 78 * S, line, 1);
+  const ch = chapterAt(t);
+  T(`${pad2(ch.i + 1)} / 10 · ${ch.p.label}`, W - M, 56 * S, MONO(400, 11), dim, { align: 'right', spacing: '0.16em' });
+
+  const y = 1004 * S, x0 = M, x1 = W - M;
+  rule(x0, y, x1, y, dark ? 'rgba(243,241,234,0.16)' : 'rgba(20,21,15,0.16)', 1);
+  const px = lerp(x0, x1, clamp(t / DUR));
+  ctx.save(); ctx.fillStyle = C.green; ctx.globalAlpha = dark ? 0.9 : 1;
+  ctx.fillRect(x0, y - 1 * S, px - x0, 2 * S); ctx.restore();
+  for (let i = 0; i <= 10; i++) {
+    const x = lerp(x0, x1, i / 10);
+    rule(x, y - 5 * S, x, y + 5 * S, line, 1);
+    if (i < 10) T(pad2(i), x + 5 * S, y + 20 * S, MONO(400, 8), dim, { spacing: '0.08em' });
+  }
+  ctx.save();
+  ctx.fillStyle = C.green;
+  ctx.fillRect(px - 1 * S, y - 20 * S, 2 * S, 38 * S);
+  ctx.beginPath(); ctx.moveTo(px - 5 * S, y - 20 * S); ctx.lineTo(px + 5 * S, y - 20 * S); ctx.lineTo(px, y - 12 * S); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  T('MOTION SHOWREEL · V0.2.1', M, 1058 * S, MONO(400, 9), dim, { spacing: '0.14em' });
+  T('60.000 S · 30 FPS · 1920 × 1080', W - M, 1058 * S, MONO(400, 9), dim, { align: 'right', spacing: '0.1em' });
+}
+
+// ── small drawing helpers ─────────────────────────────────────────────────
+function miniFrame(x, y, w, h, seed, accent = false) {
+  ctx.save();
+  ctx.fillStyle = C.white; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = accent ? C.green : C.hair2; ctx.lineWidth = (accent ? 1.6 : 1) * S; ctx.strokeRect(x + 0.5 * S, y + 0.5 * S, w - 1 * S, h - 1 * S);
+  const u = hash(seed, 7), v = hash(seed, 13);
+  ctx.fillStyle = C.green;
+  const s = Math.min(w, h) * (0.16 + 0.1 * u);
+  ctx.save(); ctx.globalAlpha = 0.9;
+  ctx.translate(x + w * (0.24 + 0.5 * v), y + h * (0.32 + 0.3 * u));
+  if (u > 0.66 && !accent) ctx.rotate(Math.PI / 4);
+  ctx.fillRect(-s / 2, -s / 2, s, s);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(20,21,15,0.18)';
+  for (let k = 0; k < 3; k++) {
+    const lw = w * (0.55 - k * 0.1) * (0.6 + 0.4 * hash(seed + k, 3));
+    ctx.fillRect(x + w * 0.16, y + h * (0.68 + k * 0.09), lw, Math.max(1, 0.012 * h));
+  }
+  ctx.restore();
+}
+
+function tickTriangle(x, y, dir = 1) {
+  ctx.save(); ctx.fillStyle = C.green;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - 7 * S * dir, y - 6 * S);
+  ctx.lineTo(x - 7 * S * dir, y + 6 * S);
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function scanBand(x, y, w, h, t, period = 3.2, vertical = false) {
+  const k = ((t % period) / period);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const span = (vertical ? h : w) + 160 * S;
+  const p = (vertical ? y : x) - 80 * S + span * k;
+  const g = vertical
+    ? ctx.createLinearGradient(0, p - 80 * S, 0, p + 80 * S)
+    : ctx.createLinearGradient(p - 80 * S, 0, p + 80 * S, 0);
+  g.addColorStop(0, 'rgba(14,122,74,0)');
+  g.addColorStop(0.5, 'rgba(14,122,74,0.055)');
+  g.addColorStop(1, 'rgba(14,122,74,0)');
+  ctx.fillStyle = g;
+  if (vertical) ctx.fillRect(x, p - 80 * S, w, 160 * S); else ctx.fillRect(p - 80 * S, y, 160 * S, h);
+  ctx.restore();
+}
+
+// ── 01 · slate ────────────────────────────────────────────────────────────
+function drawSlate(t) {
+  ctx.fillStyle = C.dark; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 21; i++) {
+    ctx.fillStyle = 'rgba(243,241,234,0.10)';
+    rr(24 * S, (46 + i * 46) * S, 13 * S, 21 * S, 3 * S); ctx.fill();
+  }
+  chrome(t, true);
+
+  T('MOTION SHOWREEL', M + 44 * S, 152 * S, MONO(600, 11), 'rgba(243,241,234,0.55)', { spacing: '0.22em' });
+  T('V0.2.1 · 一部关于做片子的片子', W - M, 152 * S, MONO(400, 10), 'rgba(243,241,234,0.40)', { align: 'right', spacing: '0.12em' });
+
+  T('TIMECODE', M + 4 * S, 320 * S, MONO(400, 9), 'rgba(243,241,234,0.38)', { spacing: '0.24em' });
+  const tc = timecode(t);
+  const f1 = MONO(600, 86);
+  const main = tc.slice(0, 9), fr = tc.slice(9);
+  const w1 = measure(main, f1, '0.02em');
+  T(main, M, 424 * S, f1, C.paper, { spacing: '0.02em' });
+  T(fr, M + w1, 424 * S, f1, C.green, { spacing: '0.02em' });
+
+  const lk = snap(seg(t, 0.25, 1.05));
+  ctx.fillStyle = C.green; ctx.fillRect(M, 466 * S, 190 * S * lk, 3 * S);
+
+  reveal('一分钟，', M, 576 * S, 54, D(700, 54), seg(t, 1.15, 1.45), C.paper);
+  reveal('把时间写成代码。', M, 650 * S, 54, D(700, 54), seg(t, 1.4, 1.7), C.paper);
+  T('把一帧一帧的画面，交给一个函数。', M, 716 * S, D(400, 19), 'rgba(243,241,234,0.55)', { alpha: seg(t, 2.0, 2.4) });
+
+  scanBand(1424 * S, 210 * S, 432 * S, 710 * S, t + 0.4, 3.0);
+  // film strip on the right
+  const sx = 1424 * S, sw = 432 * S, sh = 168 * S, gap = 12 * S;
+  T('FILM STRIP · 4 FRAMES', sx, 198 * S, MONO(400, 8.5), 'rgba(243,241,234,0.38)', { spacing: '0.18em' });
+  for (let i = 0; i < 4; i++) {
+    const k = spring(t - (1.7 + i * 0.14), { freq: 3.0, damp: 0.8 });
+    if (k <= 0.01) continue;
+    const y = 214 * S + i * (sh + gap) + (1 - k) * 24 * S;
+    ctx.save(); ctx.globalAlpha *= clamp(k);
+    miniFrameDark(sx, y, sw, sh, i, t > 3.4 && i === 2);
+    T(`FRAME ${pad2(132 + i * 337)}`, sx + 12 * S, y + sh - 12 * S, MONO(400, 8), 'rgba(243,241,234,0.45)', { spacing: '0.1em' });
+    ctx.restore();
+  }
+  T(`帧 ${String(Math.floor(t * FPS)).padStart(4, '0')} / 1800`, sx, 958 * S, MONO(400, 9), 'rgba(243,241,234,0.45)', { spacing: '0.1em' });
+
+  // paper shutter close
+  const s = ease.inOutCubic(seg(t, 5.42, 5.94));
+  if (s > 0) {
+    ctx.fillStyle = C.paper;
+    ctx.fillRect(0, 0, W, (H / 2) * s);
+    ctx.fillRect(0, H - (H / 2) * s, W, (H / 2) * s);
+  }
+}
+
+function miniFrameDark(x, y, w, h, i, accent) {
+  ctx.save();
+  ctx.fillStyle = '#171A16'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = accent ? C.green : 'rgba(243,241,234,0.18)';
+  ctx.lineWidth = (accent ? 1.6 : 1) * S;
+  ctx.strokeRect(x + 0.5 * S, y + 0.5 * S, w - 1 * S, h - 1 * S);
+  const pad = 18 * S;
+  if (i === 0) {
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x + w * 0.28, y + h * 0.5, 10 * S, 0, TAU); ctx.fill();
+  } else if (i === 1) {
+    T('render(t)', x + pad, y + h * 0.62, MONO(600, 20), 'rgba(243,241,234,0.85)');
+  } else if (i === 2) {
+    ctx.beginPath();
+    for (let k = 0; k <= 40; k++) {
+      const xx = x + pad + (w - pad * 2) * k / 40;
+      const yy = y + h * 0.5 + Math.sin(k * 0.55) * h * 0.22 * Math.exp(-k / 40);
+      k ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy);
+    }
+    ctx.strokeStyle = C.green; ctx.lineWidth = 1.6 * S; ctx.stroke();
+  } else {
+    T('60', x + pad, y + h * 0.66, MONO(600, 34), 'rgba(243,241,234,0.85)');
+    T('SEC', x + pad + 46 * S, y + h * 0.66, MONO(400, 9), 'rgba(243,241,234,0.4)');
+  }
+  ctx.restore();
+}
+
+// ── 02 · render(t) ────────────────────────────────────────────────────────
+function arrow(x1, y1, x2, y2, k, color = C.hair2) {
+  if (k <= 0.01) return;
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2 * S;
+  ctx.setLineDash([5 * S, 5 * S]); ctx.lineDashOffset = (1 - k) * 40 * S;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(lerp(x1, x2, k), lerp(y1, y2, k)); ctx.stroke();
+  ctx.setLineDash([]);
+  if (k > 0.6) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2); ctx.lineTo(x2 - 9 * S, y2 - 5 * S); ctx.lineTo(x2 - 9 * S, y2 + 5 * S);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function chipRow(items, x, y, u) {
+  let cx = x;
+  items.forEach((it, i) => {
+    const k = snap(seg(u, 0.2 + i * 0.12, 0.5 + i * 0.12));
+    if (k > 0.02) {
+      ctx.save(); ctx.globalAlpha *= clamp(k);
+      cx += chip(it[0], cx, y, it[1]) + 10 * S;
+      ctx.restore();
+    } else {
+      cx += measure(it[0], MONO(600, 12.5), '0.08em') + 36 * S;
+    }
+  });
+}
+function drawRender(u) {
+  const t = 6 + u;
+  reveal('一个网页，', M, 270 * S, 68, D(700, 68), seg(u, 0.08, 0.34), C.ink);
+  reveal('暴露 render(t)。', M, 350 * S, 68, D(700, 68), seg(u, 0.22, 0.5), C.ink);
+  T('没有随机数、计时器或 CSS 动画。', M, 436 * S, D(400, 20), C.ink, { alpha: seg(u, 0.5, 0.8) });
+  T('同一个 t，永远是同一帧。', M, 470 * S, D(400, 20), C.grey, { alpha: seg(u, 0.62, 0.92) });
+  chipRow([['确定性', true], ['无状态', false], ['可重放', false]], M, 528 * S, u);
+
+  const kA = spring(u - 0.15, { freq: 3.4, damp: 0.82 });
+  if (kA > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kA);
+    T('输入', 900 * S, 234 * S, MONO(400, 8), C.grey, { spacing: '0.16em' });
+    rr(900 * S, 250 * S, 190 * S, 100 * S, 2 * S);
+    ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; ctx.stroke();
+    T('t', 916 * S, 288 * S, MONO(400, 10), C.grey);
+    T('12.40 s', 916 * S, 326 * S, MONO(600, 21), C.ink);
+    ctx.restore();
+  }
+  arrow(1090 * S, 300 * S, 1180 * S, 300 * S, ease.outCubic(seg(u, 0.35, 0.75)));
+  const kB = spring(u - 0.5, { freq: 3.2, damp: 0.8 });
+  if (kB > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kB);
+    T('函数', 1180 * S, 224 * S, MONO(400, 8), C.grey, { spacing: '0.16em' });
+    rr(1180 * S, 240 * S, 250 * S, 120 * S, 2 * S);
+    ctx.fillStyle = C.tint; ctx.fill();
+    ctx.strokeStyle = C.green; ctx.lineWidth = 1.6 * S; ctx.stroke();
+    T('render(t)', 1196 * S, 300 * S, MONO(600, 22), C.ink);
+    T('纯函数 · 不读时钟', 1196 * S, 332 * S, MONO(400, 8.5), C.green, { spacing: '0.08em' });
+    ctx.restore();
+  }
+  arrow(1430 * S, 300 * S, 1520 * S, 300 * S, ease.outCubic(seg(u, 0.7, 1.05)));
+  const kC = spring(u - 0.85, { freq: 3.0, damp: 0.78 });
+  if (kC > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kC);
+    T('一帧', 1520 * S, 218 * S, MONO(400, 8), C.grey, { spacing: '0.16em' });
+    miniFrame(1520 * S, 232 * S, 260 * S, 146 * S, 372, true);
+    T('第 372 帧 · 12.40 s', 1520 * S, 402 * S, MONO(400, 9), C.grey, { spacing: '0.06em' });
+    ctx.restore();
+  }
+
+  rule(900 * S, 462 * S, 1856 * S, 462 * S, C.hair, 1);
+  T('同一个 t，渲染两次', 900 * S, 492 * S, MONO(400, 8.5), C.grey, { spacing: '0.14em' });
+
+  const k1 = spring(u - 1.55, { freq: 3.2, damp: 0.82 });
+  if (k1 > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(k1);
+    miniFrame(960 * S, 520 * S, 240 * S, 135 * S, 372);
+    T('t = 12.40', 960 * S, 686 * S, MONO(400, 10), C.grey);
+    ctx.restore();
+  }
+  const k2 = spring(u - 1.75, { freq: 3.2, damp: 0.82 });
+  if (k2 > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(k2);
+    miniFrame(1330 * S, 520 * S, 240 * S, 135 * S, 372);
+    T('t = 12.40', 1330 * S, 686 * S, MONO(400, 10), C.grey);
+    ctx.restore();
+  }
+  const d = lerp(1.0, 0.0, ease.outCubic(seg(u, 2.0, 2.8)));
+  T('Δ', 1265 * S, 590 * S, MONO(400, 26), C.grey, { align: 'center' });
+  T(d.toFixed(3), 1265 * S, 640 * S, MONO(600, 40), C.green, { align: 'center' });
+  T('逐像素相同', 1265 * S, 672 * S, MONO(400, 8), C.grey, { align: 'center' });
+
+  scanBand(880 * S, 196 * S, 976 * S, 640 * S, u + 0.7, 3.4);
+  const kl = snap(seg(u, 1.1, 1.5));
+  if (kl > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kl);
+    T('FRAME LOG', 96 * S, 636 * S, MONO(400, 8), C.grey, { spacing: '0.2em' });
+    const rows2 = [
+      ['0371', 't 12.366', 'a41f…c2', false],
+      ['0372', 't 12.400', 'a41f…c2', true],
+      ['0373', 't 12.433', '9d0b…77', false],
+    ];
+    rows2.forEach((r, i) => {
+      const yy = 674 * S + i * 28 * S;
+      T(r[0], 96 * S, yy, MONO(600, 10), r[3] ? C.green : C.ink);
+      T(r[1], 160 * S, yy, MONO(400, 10), C.grey);
+      T(r[2], 280 * S, yy, MONO(400, 10), r[3] ? C.green : C.grey);
+    });
+    T('同一个 t 的行，哈希相同。', 96 * S, 782 * S, MONO(400, 8.5), C.grey);
+    ctx.restore();
+  }
+}
+
+// ── 03 · timeline ─────────────────────────────────────────────────────────
+function drawTimeline(u) {
+  const t = 12 + u;
+  reveal('一条时间轴，', M, 250 * S, 68, D(700, 68), seg(u, 0.08, 0.34), C.ink);
+  reveal('管住画面和声音。', M, 330 * S, 68, D(700, 68), seg(u, 0.22, 0.5), C.ink);
+  T('每一刀、每一拍，都写在同一个文件里。', M, 418 * S, D(400, 20), C.ink, { alpha: seg(u, 0.45, 0.75) });
+  T('timeline.js 同时被画面和配乐 import。', M, 450 * S, MONO(400, 12), C.grey, { alpha: seg(u, 0.6, 0.9) });
+
+  const k = snap(seg(u, 0.2, 0.6));
+  if (k <= 0.01) return;
+  ctx.save(); ctx.globalAlpha *= clamp(k);
+  const x = 880 * S, y = 200 * S, w = 976 * S, h = 620 * S;
+  ctx.fillStyle = C.white; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = C.hair2; ctx.lineWidth = 1.2 * S; ctx.strokeRect(x + 0.5 * S, y + 0.5 * S, w - 1 * S, h - 1 * S);
+  T('timeline.js', x + 28 * S, y + 40 * S, MONO(600, 12), C.ink, { spacing: '0.04em' });
+  T('120 BPM · 4 / 4', x + w - 28 * S, y + 40 * S, MONO(400, 9), C.grey, { align: 'right', spacing: '0.1em' });
+  rule(x + 28 * S, y + 58 * S, x + w - 28 * S, y + 58 * S, C.hair, 1);
+
+  const lx = x + 28 * S, tx = x + 120 * S, tw = w - 148 * S;
+  const lanes = [
+    { label: '画面', y: 300 },
+    { label: '配乐', y: 390 },
+    { label: '音效', y: 480 },
+  ];
+  lanes.forEach((l, i) => {
+    const ly = y + l.y * S;
+    ctx.fillStyle = i % 2 ? 'rgba(20,21,15,0.022)' : 'rgba(20,21,15,0.04)';
+    ctx.fillRect(tx, ly, tw, 52 * S);
+    T(l.label, lx, ly + 32 * S, MONO(600, 10), C.ink, { spacing: '0.1em' });
+  });
+
+  const bx = tx, bw = tw, bpm = 120, beatPx = bw / 12;
+  for (let i = 0; i <= 12; i++) {
+    const gx = bx + i * beatPx;
+    rule(gx, y + 286 * S, gx, y + 546 * S, i % 4 === 0 ? 'rgba(20,21,15,0.18)' : 'rgba(20,21,15,0.07)', 1);
+    if (i % 4 === 0) T(pad2(i / 4), gx + 3 * S, y + 566 * S, MONO(400, 7.5), C.grey, { spacing: '0.08em' });
+  }
+
+  const segW = bw / 10;
+  for (let i = 0; i < 10; i++) {
+    const kk = snap(seg(u, 0.35 + i * 0.05, 0.65 + i * 0.05));
+    if (kk <= 0.01) continue;
+    const bx2 = bx + i * segW + 2 * S;
+    const live = i === chapterAt(12 + u).i;
+    const pl = live ? 0.5 + 0.5 * Math.sin(TAU * (u / 1.0)) : 0;
+    ctx.save(); ctx.globalAlpha *= kk;
+    ctx.fillStyle = live ? `rgba(14,122,74,${0.22 + 0.18 * pl})` : (i % 2 ? 'rgba(14,122,74,0.10)' : 'rgba(14,122,74,0.20)');
+    ctx.fillRect(bx2, y + 300 * S, segW - 4 * S, 52 * S);
+    ctx.strokeStyle = 'rgba(14,122,74,0.45)'; ctx.lineWidth = 1 * S;
+    ctx.strokeRect(bx2 + 0.5 * S, y + 300.5 * S, segW - 5 * S, 51 * S);
+    T(pad2(i + 1), bx2 + 6 * S, y + 332 * S, MONO(600, 8), C.green);
+    ctx.restore();
+  }
+
+  // music waveform
+  const kw = snap(seg(u, 0.6, 1.2));
+  if (kw > 0.01) {
+    ctx.save(); ctx.beginPath(); ctx.rect(bx, y + 390 * S, bw * kw, 52 * S); ctx.clip();
+    ctx.strokeStyle = C.green; ctx.globalAlpha *= 0.55; ctx.lineWidth = 1.2 * S;
+    ctx.beginPath();
+    for (let i = 0; i <= 180; i++) {
+      const xx = bx + bw * i / 180;
+      const amp = (0.35 + 0.65 * Math.abs(Math.sin(i * 0.21) * Math.cos(i * 0.047))) * (0.5 + 0.5 * hash(i, 4));
+      const yy = y + 416 * S;
+      ctx.moveTo(xx, yy - amp * 18 * S); ctx.lineTo(xx, yy + amp * 18 * S);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // sfx ticks at beats
+  for (let i = 0; i < 12; i++) {
+    const kk = snap(seg(u, 0.7 + i * 0.03, 0.9 + i * 0.03));
+    if (kk <= 0.01) continue;
+    const xx = bx + i * beatPx + beatPx * 0.5;
+    ctx.save(); ctx.globalAlpha *= kk;
+    ctx.fillStyle = i % 4 === 0 ? C.green : 'rgba(14,122,74,0.45)';
+    ctx.fillRect(xx - 1 * S, y + 492 * S, 2 * S, (i % 4 === 0 ? 26 : 14) * S);
+    ctx.restore();
+  }
+
+  // playhead
+  const ph = bx + bw * clamp(u / 6);
+  ctx.save();
+  ctx.strokeStyle = C.green; ctx.lineWidth = 1.4 * S;
+  ctx.beginPath(); ctx.moveTo(ph, y + 286 * S); ctx.lineTo(ph, y + 546 * S); ctx.stroke();
+  ctx.fillStyle = C.green;
+  ctx.beginPath(); ctx.moveTo(ph - 5 * S, y + 280 * S); ctx.lineTo(ph + 5 * S, y + 280 * S); ctx.lineTo(ph, y + 288 * S); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  const frames = Math.floor(clamp(u / 6) * 1800);
+  T(`帧 ${String(frames).padStart(4, '0')} / 1800`, lx, y + 600 * S, MONO(600, 12), C.ink);
+  T(`小节 ${pad2(Math.floor(clamp(u / 6) * 30))} / 30`, x + w - 28 * S, y + 600 * S, MONO(400, 10), C.grey, { align: 'right' });
+  ctx.restore();
+
+  const ks = snap(seg(u, 0.5, 0.9));
+  if (ks > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(ks);
+    [['10', '章'], ['30', '小节'], ['1800', '帧']].forEach((st, i) => {
+      const xx = 96 * S + i * 210 * S;
+      T(st[0], xx, 812 * S, MONO(700, 54), C.ink);
+      T(st[1], xx, 838 * S, MONO(400, 9), C.grey, { spacing: '0.14em' });
+    });
+    T('BPM 120 · 4 / 4 · 每章 3 小节', 96 * S, 900 * S, MONO(400, 9), C.grey, { spacing: '0.04em' });
+    ctx.restore();
+  }
+}
+
+// ── 04 · frames ───────────────────────────────────────────────────────────
+function drawFrames(u) {
+  reveal('无头浏览器，', M, 230 * S, 68, D(700, 68), seg(u, 0.08, 0.34), C.ink);
+  reveal('逐帧截图。', M, 310 * S, 68, D(700, 68), seg(u, 0.22, 0.5), C.ink);
+  T('Playwright 抓每一帧，ffmpeg 合成。', M, 396 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+  T('不录屏，也不打时间戳。', M, 430 * S, D(400, 20), C.grey, { alpha: seg(u, 0.55, 0.85) });
+  chipRow([['1800 帧', true], ['2 倍采样', false], ['H.264', false]], M, 494 * S, u);
+
+  const prog = ease.inOutCubic(seg(u, 0.4, 2.9));
+  const cols = 6, rows = 4, cw = 148 * S, ch = 82 * S, gx = 8 * S, gy = 8 * S;
+  const x0 = 880 * S, y0 = 208 * S;
+  for (let i = 0; i < cols * rows; i++) {
+    const cx = x0 + (i % cols) * (cw + gx);
+    const cy = y0 + Math.floor(i / cols) * (ch + gy);
+    const kk = clamp((prog * 26 - i) / 3);
+    if (kk <= 0.01) { ctx.strokeStyle = 'rgba(20,21,15,0.10)'; ctx.lineWidth = 1 * S; ctx.strokeRect(cx, cy, cw, ch); continue; }
+    ctx.save(); ctx.globalAlpha *= kk;
+    miniFrame(cx, cy, cw, ch, i + 40);
+    ctx.restore();
+  }
+  scanBand(880 * S, 206 * S, 944 * S, 368 * S, u + 1.2, 2.6);
+  const head = Math.floor(u * 8) % 24;
+  if (u > 2.6) {
+    const hx = x0 + (head % cols) * (cw + gx), hy = y0 + Math.floor(head / cols) * (ch + gy);
+    ctx.strokeStyle = C.green; ctx.lineWidth = 1.6 * S; ctx.strokeRect(hx + 1 * S, hy + 1 * S, cw - 2 * S, ch - 2 * S);
+  }
+  const n = Math.round(prog * 1800);
+  const krl = snap(seg(u, 1.0, 1.4));
+  if (krl > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(krl);
+    T('$ node scripts/render.mjs . --fps 30 --subframes 2', 96 * S, 660 * S, MONO(400, 11), C.green);
+    T('1800 frames · 3 workers · deterministic', 96 * S, 686 * S, MONO(400, 11), C.grey);
+    ctx.restore();
+  }
+  T(String(n), 880 * S, 690 * S, MONO(700, 64), C.ink);
+  T('FRAMES / 30 FPS', 880 * S + measure(String(n), MONO(700, 64)) + 16 * S, 690 * S, MONO(400, 8.5), C.grey, { spacing: '0.14em' });
+  ctx.fillStyle = 'rgba(20,21,15,0.12)'; ctx.fillRect(880 * S, 712 * S, 360 * S, 4 * S);
+  ctx.fillStyle = C.green; ctx.fillRect(880 * S, 712 * S, 360 * S * prog, 4 * S);
+
+  const kk = snap(seg(u, 1.9, 2.3));
+  if (kk > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kk);
+    T('子帧采样 = 运动模糊', 1330 * S, 646 * S, MONO(600, 9.5), C.ink, { spacing: '0.1em' });
+    T('--subframes 2 · 180° 快门', 1330 * S, 664 * S, MONO(400, 8.5), C.grey);
+    for (let i = 0; i < 3; i++) {
+      ctx.save();
+      ctx.globalAlpha *= [0.16, 0.34, 1][i];
+      ctx.fillStyle = C.green;
+      ctx.fillRect(1330 * S + i * 32 * S, 690 * S, 90 * S, 90 * S);
+      ctx.restore();
+    }
+    ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; ctx.setLineDash([4 * S, 4 * S]);
+    ctx.beginPath(); ctx.moveTo(1330 * S, 794 * S); ctx.lineTo(1476 * S, 794 * S); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = C.hair2; ctx.beginPath();
+    ctx.moveTo(1476 * S, 794 * S); ctx.lineTo(1468 * S, 789 * S); ctx.lineTo(1468 * S, 799 * S); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ── 05 · checks ───────────────────────────────────────────────────────────
+function checkMark(x, y, r, k) {
+  if (k <= 0.01) return;
+  ctx.save();
+  ctx.fillStyle = C.tint;
+  ctx.beginPath(); ctx.arc(x, y, r * clamp(k * 1.2), 0, TAU); ctx.fill();
+  ctx.strokeStyle = C.green; ctx.lineWidth = 1.2 * S;
+  ctx.beginPath(); ctx.arc(x, y, r * clamp(k * 1.2), 0, TAU); ctx.stroke();
+  if (k > 0.3) {
+    const kk = clamp((k - 0.3) / 0.7);
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.42, y + r * 0.02);
+    ctx.lineTo(x - r * 0.08, y + r * 0.38 * kk);
+    ctx.lineTo(x + r * 0.46, y - r * 0.36 * kk);
+    ctx.lineWidth = 2 * S; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawChecks(u) {
+  reveal('技术验收，', M, 220 * S, 68, D(700, 68), seg(u, 0.06, 0.3), C.ink);
+  reveal('必须全过。', M, 300 * S, 68, D(700, 68), seg(u, 0.2, 0.46), C.ink);
+  T('程序判硬指标；审美判断留给你。', M, 388 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+  T('任何一项不过，片子就不算交付。', M, 422 * S, D(400, 20), C.grey, { alpha: seg(u, 0.55, 0.85) });
+  chipRow([['自动检查', true], ['可复现', false]], M, 486 * S, u);
+
+  const rows = [
+    ['尺寸与帧率', '1920×1080 · 30 fps'],
+    ['时长与帧数', '60.000 s · 1800 帧'],
+    ['黑帧与闪帧', '0 / 0'],
+    ['响度与真峰', '−14.0 LUFS · −1.4 dBFS'],
+    ['确定性与文字', '6 / 6 一致 · 0 裁切 · 0 重叠'],
+  ];
+  const x0 = 900 * S, x1 = 1824 * S, y0 = 208 * S, rh = 92 * S;
+  rows.forEach((r, i) => {
+    const k = spring(u - (0.3 + i * 0.34), { freq: 3.0, damp: 0.82 });
+    if (k <= 0.01) return;
+    const y = y0 + i * rh;
+    ctx.save(); ctx.globalAlpha *= clamp(k);
+    T(pad2(i + 1), x0, y + 34 * S, MONO(400, 9), C.grey, { spacing: '0.1em' });
+    checkMark(x0 + 46 * S, y + 28 * S, 13 * S, seg(u, 0.3 + i * 0.34, 0.62 + i * 0.34));
+    T(r[0], x0 + 80 * S, y + 36 * S, D(600, 21), C.ink);
+    T(r[1], x1, y + 35 * S, MONO(400, 12), C.grey, { align: 'right', spacing: '0.02em' });
+    rule(x0, y + 62 * S, x1, y + 62 * S, C.hair, 1);
+    ctx.restore();
+  });
+
+  scanBand(900 * S, 196 * S, 924 * S, 470 * S, u + 2.1, 3.0, true);
+  const kh = snap(seg(u, 2.3, 2.7));
+  if (kh > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kh);
+    T('确定性哈希', 900 * S, 712 * S, MONO(400, 8), C.grey, { spacing: '0.16em' });
+    T('a41f9c72', 900 * S, 742 * S, MONO(600, 14), C.ink);
+    T('=', 1040 * S, 741 * S, MONO(400, 14), C.grey);
+    T('a41f9c72', 1080 * S, 742 * S, MONO(600, 14), C.green);
+    T('同一个 t，逐位相同', 1300 * S, 742 * S, MONO(400, 9), C.grey, { spacing: '0.06em' });
+    ctx.restore();
+  }
+
+  const kst = snap(seg(u, 2.5, 2.9));
+  if (kst > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kst);
+    T('06', 96 * S, 830 * S, MONO(700, 64), C.green);
+    T('/ 06', 96 * S + 100 * S, 830 * S, MONO(400, 20), C.grey);
+    T('项技术检查全部通过', 96 * S, 862 * S, D(400, 16), C.ink);
+    T('审美判断不写进脚本。', 96 * S, 892 * S, D(400, 16), C.grey);
+    ctx.restore();
+  }
+}
+
+// ── 06 · formats ──────────────────────────────────────────────────────────
+function formatFrame(x, y, w, h, label, sub, k, idx, drift = 0) {
+  if (k <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha *= clamp(k);
+  const ww = Math.max(2 * S, w * k);
+  ctx.fillStyle = C.white; ctx.fillRect(x, y, ww, h);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2 * S; ctx.strokeRect(x + 0.5 * S, y + 0.5 * S, ww - 1 * S, h - 1 * S);
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, ww, h); ctx.clip();
+  const pad = Math.min(w, h) * 0.16;
+  ctx.fillStyle = C.green; ctx.fillRect(x + pad, y + pad, Math.min(w, h) * 0.2, Math.min(w, h) * 0.2);
+  ctx.fillStyle = 'rgba(20,21,15,0.16)';
+  for (let i = 0; i < 3; i++) ctx.fillRect(x + pad, y + h * (0.58 + i * 0.09), w * (0.5 - i * 0.08), Math.max(1, 2 * S));
+  T('60', x + w - pad, y + h - pad, MONO(600, Math.min(w, h) * 0.24), 'rgba(20,21,15,0.22)', { align: 'right' });
+  const phx = x + 14 * S + (ww - 28 * S) * ((0.1 + 0.18 * idx + 1.4 * drift) % 1);
+  ctx.strokeStyle = 'rgba(14,122,74,0.55)'; ctx.lineWidth = 1 * S;
+  ctx.beginPath(); ctx.moveTo(phx, y + 10 * S); ctx.lineTo(phx, y + h - 10 * S); ctx.stroke();
+  ctx.restore();
+  T(label, x, y + h + 26 * S, MONO(600, 10), C.ink, { spacing: '0.08em' });
+  T(sub, x, y + h + 44 * S, MONO(400, 8.5), C.grey, { spacing: '0.04em' });
+  ctx.restore();
+}
+function drawFormats(u) {
+  reveal('横屏、竖屏、方形。', M, 230 * S, 62, D(700, 62), seg(u, 0.06, 0.32), C.ink);
+  reveal('5 秒到 20 分钟。', M, 306 * S, 62, D(700, 62), seg(u, 0.2, 0.46), C.ink);
+  T('画幅和时长都是参数，不是重做。', M, 392 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+  T('同一份画面，换一个框、换一条时间轴。', M, 426 * S, D(400, 20), C.grey, { alpha: seg(u, 0.55, 0.85) });
+
+  const y = 470 * S, h = 214 * S;
+  formatFrame(940 * S, y, 380 * S, h, '16 : 9', '1920 × 1080 · 横屏', spring(u - 0.25, { freq: 3.0, damp: 0.84 }), 0, u / 6);
+  formatFrame(1405 * S, y, 120 * S, h, '9 : 16', '1080 × 1920 · 竖屏', spring(u - 0.4, { freq: 3.0, damp: 0.84 }), 1, u / 4);
+  formatFrame(1610 * S, y, 214 * S, h, '1 : 1', '1080 × 1080 · 方形', spring(u - 0.55, { freq: 3.0, damp: 0.84 }), 2, u / 3);
+
+  // duration ruler, log scale
+  const rx0 = 940 * S, rx1 = 1824 * S, ry = 830 * S;
+  const pos = sec => rx0 + (rx1 - rx0) * Math.log(sec / 5) / Math.log(1200 / 5);
+  rule(rx0, ry, rx1, ry, C.hair2, 1);
+  [[5, '5 s'], [15, '15 s'], [60, '1 min'], [120, '2 min'], [600, '10 min']].forEach(([sec, lab]) => {
+    const xx = pos(sec);
+    rule(xx, ry - 5 * S, xx, ry + 5 * S, C.hair2, 1);
+    T(lab, xx + 4 * S, ry + 20 * S, MONO(400, 8), C.grey, { spacing: '0.04em' });
+  });
+  rule(rx1, ry - 5 * S, rx1, ry + 5 * S, C.hair2, 1);
+  T('20 min', rx1, ry + 20 * S, MONO(400, 8), C.grey, { align: 'right', spacing: '0.04em' });
+  const kk = snap(seg(u, 1.2, 1.6));
+  if (kk > 0.01) {
+    const xx = pos(60);
+    ctx.save(); ctx.globalAlpha *= clamp(kk);
+    ctx.fillStyle = C.green; ctx.fillRect(xx - 1 * S, ry - 12 * S, 2 * S, 24 * S);
+    T('本片 60 s', xx + 6 * S, ry - 18 * S, MONO(600, 8.5), C.green, { spacing: '0.06em' });
+    ctx.restore();
+  }
+  T('短片 5–60 s · 长片按章节构建，最长 20 min', rx0, ry + 52 * S, MONO(400, 9), C.grey, { spacing: '0.04em' });
+
+  const ksp = snap(seg(u, 1.1, 1.5));
+  if (ksp > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(ksp);
+    T('--size', 96 * S, 750 * S, MONO(600, 11), C.green, { spacing: '0.06em' });
+    T('1920 × 1080  ·  1080 × 1920  ·  1080 × 1080', 96 * S, 778 * S, MONO(400, 11), C.ink);
+    T('画幅、帧率、时长都是参数。', 96 * S, 806 * S, D(400, 15), C.grey);
+    ctx.restore();
+  }
+}
+
+// ── 07 · sound ────────────────────────────────────────────────────────────
+function drawSound(u) {
+  const t = 36 + u;
+  reveal('配乐和音效，', M, 200 * S, 68, D(700, 68), seg(u, 0.06, 0.32), C.ink);
+  reveal('也读同一张时间表。', M, 280 * S, 68, D(700, 68), seg(u, 0.2, 0.46), C.ink);
+  T('口播优先；音乐与音效在句间让路。', M, 366 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+
+  const x0 = M, x1 = W - M, n = 220, wy = 560 * S, wh = 220 * S;
+  const prog = clamp(u / 6);
+  rule(x0, wy, x1, wy, C.hair, 1);
+  for (let i = 0; i < n; i++) {
+    const xx = x0 + (x1 - x0) * i / (n - 1);
+    const amp = 0.10 + 0.88 * Math.abs(Math.sin(i * 0.11) * Math.cos(i * 0.027)) * (0.45 + 0.55 * hash(i, 9));
+    const hh = amp * wh * 0.5;
+    const past = i / n <= prog;
+    ctx.fillStyle = past ? C.green : 'rgba(20,21,15,0.13)';
+    ctx.globalAlpha = past ? 0.85 : 1;
+    ctx.fillRect(xx, wy - hh, 3 * S, hh * 2);
+    ctx.globalAlpha = 1;
+  }
+  const phx2 = lerp(x0, x1, prog);
+  ctx.save();
+  ctx.strokeStyle = C.green; ctx.lineWidth = 1.4 * S;
+  ctx.beginPath(); ctx.moveTo(phx2, wy - wh * 0.62); ctx.lineTo(phx2, wy + wh * 0.62); ctx.stroke();
+  ctx.fillStyle = C.green;
+  ctx.beginPath(); ctx.moveTo(phx2 - 5 * S, wy - wh * 0.62); ctx.lineTo(phx2 + 5 * S, wy - wh * 0.62); ctx.lineTo(phx2, wy - wh * 0.62 + 9 * S); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // cut marker at 44 s
+  const cx = lerp(x0, x1, 44 / 60);
+  const kc = snap(seg(u, 1.4, 1.8));
+  if (kc > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kc);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1 * S; ctx.setLineDash([4 * S, 4 * S]);
+    ctx.beginPath(); ctx.moveTo(cx, wy - wh * 0.55); ctx.lineTo(cx, wy + wh * 0.55); ctx.stroke(); ctx.setLineDash([]);
+    T('cut @ 44.00 s', cx + 8 * S, wy - wh * 0.55 - 8 * S, MONO(400, 8.5), C.ink, { spacing: '0.06em' });
+    ctx.restore();
+  }
+
+  const stems = [
+    ['配乐', 0.92, 740],
+    ['音效', 0.58, 790],
+    ['口播', 0.76, 840],
+  ];
+  stems.forEach((st, i) => {
+    const k = snap(seg(u, 0.8 + i * 0.18, 1.2 + i * 0.18));
+    T(st[0], 96 * S, (st[2] + 5) * S, MONO(600, 10), C.ink, { spacing: '0.1em' });
+    ctx.fillStyle = 'rgba(20,21,15,0.10)'; ctx.fillRect(200 * S, (st[2] - 8) * S, 400 * S, 8 * S);
+    ctx.fillStyle = i === 2 ? C.ink : C.green;
+    ctx.fillRect(200 * S, (st[2] - 8) * S, 400 * S * st[1] * clamp(k), 8 * S);
+    T(`${Math.round(st[1] * 100)}%`, 620 * S, (st[2] + 4) * S, MONO(400, 8), C.grey);
+  });
+
+  const kr = snap(seg(u, 1.6, 2.0));
+  if (kr > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kr);
+    T('−14.0', 1080 * S, 780 * S, MONO(700, 56), C.green);
+    T('LUFS', 1080 * S, 806 * S, MONO(400, 9), C.grey, { spacing: '0.2em' });
+    T('真峰 −1.4 dBFS', 1380 * S, 754 * S, MONO(400, 11), C.ink);
+    T('TTS 用你给的稿子', 1380 * S, 786 * S, D(400, 17), C.ink);
+    T('Gemini / MiniMax / 自定义适配器', 1380 * S, 812 * S, MONO(400, 8.5), C.grey);
+    ctx.restore();
+  }
+  T('同一张 CUES 表：音乐、音效、口播与小节线。', 96 * S, 906 * S, MONO(400, 9), C.grey, { spacing: '0.04em' });
+}
+
+// ── 08 · source ───────────────────────────────────────────────────────────
+function drawSource(u) {
+  reveal('交付的不是成片，', M, 200 * S, 62, D(700, 62), seg(u, 0.06, 0.32), C.ink);
+  reveal('是能重建的源码。', M, 276 * S, 62, D(700, 62), seg(u, 0.2, 0.46), C.ink);
+  T('改一句文案，重跑一条命令。', M, 362 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+  T('HTML · timeline.js · score.mjs', M, 396 * S, MONO(400, 12), C.grey, { alpha: seg(u, 0.55, 0.85) });
+
+  const cx = 880 * S, cy = 196 * S, cw = 520 * S, ch = 462 * S;
+  const k = snap(seg(u, 0.2, 0.5));
+  if (k > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(k);
+    ctx.fillStyle = C.dark; ctx.fillRect(cx, cy, cw, ch);
+    const lines = [
+      ['// index.html', C.grey],
+      ['window.render = (t) => {', C.paper],
+      ['  drawGrid(t);', C.paper],
+      ['  drawType(t);', C.paper],
+      ['  drawPlayhead(t);', C.paper],
+      ['};', C.paper],
+      ['', C.paper],
+      ['// timeline.js', C.grey],
+      ['export const DUR = 60;', C.paper],
+      ['export const BPM = 120;', C.paper],
+    ];
+    lines.forEach((ln, i) => {
+      const kk = seg(u, 0.45 + i * 0.1, 0.6 + i * 0.1);
+      if (kk <= 0.01) return;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(cx + 26 * S, cy + 34 * S + i * 36 * S, (cw - 52 * S) * kk, 30 * S); ctx.clip();
+      T(ln[0], cx + 26 * S, cy + 56 * S + i * 36 * S, MONO(400, 13), ln[1]);
+      ctx.restore();
+    });
+    T('render(t) 就是整支片子', cx + 26 * S, cy + ch - 24 * S, MONO(400, 8.5), 'rgba(243,241,234,0.4)', { spacing: '0.06em' });
+    if (Math.floor(u * 2) % 2 === 0) {
+      ctx.fillStyle = C.green;
+      ctx.fillRect(cx + 26 * S, cy + ch - 64 * S, 9 * S, 18 * S);
+    }
+    T('$', cx + 42 * S, cy + ch - 50 * S, MONO(400, 11), 'rgba(243,241,234,0.45)');
+    ctx.restore();
+  }
+
+  const fx = 1452 * S, fy = 206 * S;
+  T('SOURCE', fx, fy, MONO(400, 8), C.grey, { spacing: '0.2em' });
+  const files = [['index.html', false], ['timeline.js', false], ['score.mjs', false], ['build.sh', false], ['qa/', true], ['out/', true]];
+  files.forEach((f, i) => {
+    const kk = snap(seg(u, 0.5 + i * 0.08, 0.75 + i * 0.08));
+    if (kk <= 0.01) return;
+    const y = fy + 26 * S + i * 36 * S;
+    ctx.save(); ctx.globalAlpha *= clamp(kk);
+    if (f[1]) {
+      ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S;
+      ctx.strokeRect(fx, y - 11 * S, 12 * S, 9 * S);
+      ctx.fillStyle = C.hair2; ctx.fillRect(fx, y - 11 * S, 5 * S, 3 * S);
+    } else {
+      ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S;
+      ctx.strokeRect(fx + 1 * S, y - 12 * S, 9 * S, 12 * S);
+    }
+    T(f[0], fx + 24 * S, y, MONO(400, 11), C.ink);
+    ctx.restore();
+  });
+
+  const kst8 = snap(seg(u, 0.8, 1.1));
+  if (kst8 > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kst8);
+    [['04', '个源文件'], ['01', '条命令'], ['00', '个黑盒']].forEach((st, i) => {
+      const yy = 520 * S + i * 74 * S;
+      T(st[0], 1452 * S, yy, MONO(700, 30), C.green);
+      T(st[1], 1516 * S, yy - 4 * S, MONO(400, 9), C.grey, { spacing: '0.1em' });
+    });
+    ctx.restore();
+  }
+
+  rule(96 * S, 688 * S, 620 * S, 688 * S, C.hair, 1);
+  T('NOTE', 96 * S, 714 * S, MONO(400, 8), C.grey, { spacing: '0.2em' });
+  reveal('视频不是文件，', 96 * S, 760 * S, 24, D(400, 24), seg(u, 0.9, 1.15), C.ink);
+  reveal('是一段可以重跑的函数。', 96 * S, 794 * S, 24, D(400, 24), seg(u, 1.05, 1.3), C.ink);
+
+  const kb = snap(seg(u, 1.3, 1.6));
+  if (kb > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kb);
+    ctx.fillStyle = C.dark; ctx.fillRect(880 * S, 700 * S, 944 * S, 62 * S);
+    T('$', 908 * S, 738 * S, MONO(600, 14), C.green);
+    T('sh build.sh', 932 * S, 738 * S, MONO(600, 14), C.paper);
+    T('全片重建', 1680 * S, 736 * S, MONO(400, 9), 'rgba(243,241,234,0.45)', { align: 'right', spacing: '0.1em' });
+    ctx.restore();
+    T('只重渲一段：--start 42 --duration 6', 880 * S, 792 * S, MONO(400, 9), C.grey, { alpha: clamp(kb) });
+    T('同一份源码，任何人、任何机器都能重建。', 880 * S, 842 * S, D(400, 15), C.grey, { alpha: seg(u, 2.2, 2.6) });
+  }
+}
+
+// ── 09 · styles ───────────────────────────────────────────────────────────
+const STYLE_NAMES = ['swiss-editorial', 'minimal-ui', 'blueprint', 'risograph-print', 'pixel-game', 'ink-wash', 'art-deco', 'hologram-hud', 'paper-cut', 'comic-pop', 'soft-organic', 'data-motion'];
+function styleMotif(x, y, w, h, i) {
+  const m = i === 10 ? 7 : i === 9 ? 9 : i === 6 ? 8 : i % 6;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  if (m === 0) {
+    ctx.fillStyle = C.ink; ctx.fillRect(x + 12 * S, y + 12 * S, w * 0.32, h * 0.55);
+    ctx.fillStyle = C.green; ctx.fillRect(x + w * 0.52, y + 12 * S, w * 0.3, h * 0.24);
+    ctx.fillStyle = 'rgba(20,21,15,0.2)';
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + 12 * S, y + h * 0.74 + k * 6 * S, w * 0.6, 2 * S);
+  } else if (m === 1) {
+    ctx.fillStyle = 'rgba(20,21,15,0.14)'; ctx.fillRect(x + 10 * S, y + 10 * S, w - 20 * S, h - 20 * S);
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x + w * 0.34, y + h * 0.5, h * 0.16, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(20,21,15,0.25)';
+    for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.52, y + h * 0.32 + k * 8 * S, w * 0.32, 2 * S);
+  } else if (m === 2) {
+    ctx.strokeStyle = 'rgba(14,122,74,0.5)'; ctx.lineWidth = 1 * S;
+    for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.moveTo(x, y + k * h / 4); ctx.lineTo(x + w, y + k * h / 4); ctx.stroke(); }
+    for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.moveTo(x + k * w / 5, y); ctx.lineTo(x + k * w / 5, y + h); ctx.stroke(); }
+    ctx.fillStyle = C.green; ctx.fillRect(x + w * 0.4, y + h * 0.35, w * 0.2, h * 0.3);
+  } else if (m === 3) {
+    ctx.fillStyle = C.green; ctx.globalAlpha = 0.75; ctx.beginPath(); ctx.arc(x + w * 0.32, y + h * 0.5, h * 0.26, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(20,21,15,0.22)'; ctx.beginPath(); ctx.arc(x + w * 0.55, y + h * 0.5, h * 0.26, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(20,21,15,0.12)'; ctx.beginPath(); ctx.arc(x + w * 0.78, y + h * 0.5, h * 0.26, 0, TAU); ctx.fill();
+  } else if (m === 4) {
+    const cols2 = 7, rows2 = 4, cw2 = (w - 20 * S) / cols2, ch2 = (h - 20 * S) / rows2;
+    for (let r = 0; r < rows2; r++) for (let c = 0; c < cols2; c++) {
+      const v = hash(i * 97 + r * 13 + c, 5);
+      ctx.fillStyle = v > 0.78 ? C.green : v > 0.5 ? 'rgba(20,21,15,0.35)' : 'rgba(20,21,15,0.10)';
+      ctx.fillRect(x + 10 * S + c * cw2, y + 10 * S + r * ch2, cw2 - 1 * S, ch2 - 1 * S);
+    }
+  } else if (m === 8) {
+    ctx.strokeStyle = C.green; ctx.lineWidth = 1.2 * S;
+    for (let k = 0; k < 9; k++) {
+      const a = Math.PI * (1.08 + 0.84 * k / 8);
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.5, y + h * 0.82);
+      ctx.lineTo(x + w * 0.5 + Math.cos(a) * h * 0.62, y + h * 0.82 + Math.sin(a) * h * 0.62);
+      ctx.stroke();
+    }
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.82, h * 0.07, 0, TAU); ctx.fill();
+  } else if (m === 9) {
+    ctx.fillStyle = C.green; ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    for (let k = 0; k < 16; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 8;
+      const rr2 = k % 2 ? h * 0.2 : h * 0.38;
+      const px2 = x + w * 0.5 + Math.cos(a) * rr2, py2 = y + h * 0.5 + Math.sin(a) * rr2;
+      k ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = C.paper;
+    ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.07, 0, TAU); ctx.fill();
+  } else if (m === 7) {
+    ctx.strokeStyle = 'rgba(14,122,74,0.55)'; ctx.lineWidth = 1.2 * S;
+    for (let k = 1; k <= 4; k++) {
+      ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.5, k * h * 0.11, 0, TAU); ctx.stroke();
+    }
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.06, 0, TAU); ctx.fill();
+  } else {
+    ctx.strokeStyle = C.green; ctx.lineWidth = 1.6 * S; ctx.beginPath();
+    for (let k = 0; k <= 30; k++) {
+      const xx = x + 8 * S + (w - 16 * S) * k / 30;
+      const yy = y + h * 0.5 + Math.sin(k * (0.35 + 0.25 * hash(i, 2))) * h * (0.16 + 0.12 * hash(i, 6));
+      k ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawStyles(u) {
+  reveal('43 种风格，', M, 210 * S, 62, D(700, 62), seg(u, 0.06, 0.32), C.ink);
+  reveal('只是起点。', M, 286 * S, 62, D(700, 62), seg(u, 0.2, 0.46), C.ink);
+  T('可以用、可以改造、可以混搭，也可以完全不用。', M, 372 * S, D(400, 20), C.ink, { alpha: seg(u, 0.4, 0.7) });
+  T('每支片子挑 2–3 个辨识信号，翻掉自己的俗套。', M, 406 * S, D(400, 20), C.grey, { alpha: seg(u, 0.55, 0.85) });
+
+  const cols = 4, cw = 172 * S, chh = 120 * S, gap = 12 * S, x0 = 1020 * S, y0 = 178 * S;
+  STYLE_NAMES.forEach((name, i) => {
+    const kk = spring(u - (0.25 + i * 0.05), { freq: 3.2, damp: 0.82 });
+    if (kk <= 0.01) return;
+    const cx = x0 + (i % cols) * (cw + gap);
+    const cy = y0 + Math.floor(i / cols) * (chh + gap + 20 * S);
+    const hi = i === 0;
+    ctx.save(); ctx.globalAlpha *= clamp(kk);
+    ctx.fillStyle = hi ? C.tint : C.white; ctx.fillRect(cx, cy, cw, chh);
+    ctx.strokeStyle = hi ? C.green : C.hair2; ctx.lineWidth = (hi ? 1.8 : 1) * S;
+    ctx.strokeRect(cx + 0.5 * S, cy + 0.5 * S, cw - 1 * S, chh - 1 * S);
+    styleMotif(cx, cy, cw, chh, i);
+    T(name, cx, cy + chh + 16 * S, MONO(400, 7.5), hi ? C.green : C.grey, { spacing: '0.02em' });
+    ctx.restore();
+  });
+
+  if (u > 2.2) {
+    const si = Math.floor((u - 1.6) / 0.55) % 12;
+    if (si > 0) {
+      const sx2 = x0 + (si % cols) * (cw + gap), sy2 = y0 + Math.floor(si / cols) * (chh + gap + 20 * S);
+      ctx.save();
+      ctx.strokeStyle = C.green; ctx.lineWidth = 1.6 * S; ctx.setLineDash([6 * S, 4 * S]);
+      ctx.strokeRect(sx2 - 5 * S, sy2 - 5 * S, cw + 10 * S, chh + 10 * S);
+      ctx.setLineDash([]);
+      ctx.fillStyle = C.green; ctx.fillRect(sx2 - 5 * S, sy2 - 5 * S, 14 * S, 3 * S);
+      ctx.restore();
+    }
+  }
+  T('swiss-editorial · 本片的语法', 1020 * S, 652 * S, MONO(400, 9), C.green, { spacing: '0.08em', alpha: seg(u, 1.2, 1.5) });
+  T('8 组：图形与字、界面、复古、3D、生成、插画、手工、电影。', 1020 * S, 682 * S, MONO(400, 9), C.grey, { spacing: '0.02em', alpha: seg(u, 1.5, 1.8) });
+
+  rule(96 * S, 688 * S, 620 * S, 688 * S, C.hair, 1);
+  T('NOTE', 96 * S, 714 * S, MONO(400, 8), C.grey, { spacing: '0.2em' });
+  reveal('风格不是滤镜，', 96 * S, 764 * S, 26, D(400, 26), seg(u, 0.85, 1.1), C.ink);
+  reveal('是一组可以改的规则。', 96 * S, 800 * S, 26, D(400, 26), seg(u, 1.0, 1.25), C.ink);
+}
+
+// ── 10 · outro ────────────────────────────────────────────────────────────
+function drawOutro(u) {
+  const t = 54 + u;
+  reveal('MOTION', M, 392 * S, 108, D(700, 108), seg(u, 0.1, 0.45), C.ink);
+  const wtxt = 'SHOWREEL';
+  reveal(wtxt, M, 512 * S, 108, D(700, 108), seg(u, 0.24, 0.6), C.ink);
+  const wW = measure(wtxt, D(700, 108));
+  const kp = spring(u - 0.6, { freq: 3.4, damp: 0.7 });
+  if (kp > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kp);
+    const pu = 1 + 0.1 * pulse(t, [54.5, 55, 55.5, 56, 56.5, 57, 57.5, 58, 58.5, 59, 59.5], 0.5, 0.02);
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(M + wW + 30 * S, 500 * S, 12 * S * clamp(kp) * pu, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  T('把想法，渲染成片子。', M, 600 * S, D(400, 30), C.ink, { alpha: seg(u, 0.7, 1.0) });
+
+  const ki = snap(seg(u, 1.0, 1.3));
+  if (ki > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(ki);
+    ctx.fillStyle = C.dark; ctx.fillRect(M, 672 * S, 610 * S, 58 * S);
+    T('$', M + 22 * S, 708 * S, MONO(600, 13), C.green);
+    T('npx skills add ConardLi/garden-skills', M + 46 * S, 708 * S, MONO(600, 13), C.paper);
+    ctx.restore();
+  }
+  T('skills/motion-showreel · MIT', M, 764 * S, MONO(400, 9), C.grey, { spacing: '0.08em', alpha: seg(u, 1.3, 1.6) });
+  T('本片由 motion-showreel 制作 · 源码在仓库里', M, 860 * S, MONO(400, 9), C.grey, { spacing: '0.04em', alpha: seg(u, 2.0, 2.4) });
+
+  const kc = snap(seg(u, 1.2, 1.5));
+  if (kc > 0.01) {
+    ctx.save(); ctx.globalAlpha *= clamp(kc);
+    const x = 1180 * S, y = 596 * S, w = 640 * S, h = 196 * S;
+    ctx.fillStyle = C.white; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2 * S; ctx.strokeRect(x + 0.5 * S, y + 0.5 * S, w - 1 * S, h - 1 * S);
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x + 56 * S, y + 62 * S, 22 * S, 0, TAU); ctx.fill();
+    ctx.fillStyle = C.paper; ctx.beginPath();
+    ctx.moveTo(x + 50 * S, y + 50 * S); ctx.lineTo(x + 50 * S, y + 74 * S); ctx.lineTo(x + 70 * S, y + 62 * S);
+    ctx.closePath(); ctx.fill();
+    T('out/final.mp4', x + 96 * S, y + 56 * S, MONO(600, 14), C.ink);
+    T('60.000 s · 1920×1080 · H.264 + AAC', x + 96 * S, y + 84 * S, MONO(400, 9), C.grey, { spacing: '0.02em' });
+    T('.MP4', x + w - 24 * S, y + 56 * S, MONO(400, 9), C.grey, { align: 'right', spacing: '0.16em' });
+    ctx.fillStyle = 'rgba(20,21,15,0.10)'; ctx.fillRect(x, y + h - 26 * S, w, 3 * S);
+    if (Math.floor(t * 2) % 2 === 0) { ctx.fillStyle = C.green; ctx.fillRect(x + w - 24 * S, y + h - 46 * S, 8 * S, 3 * S); }
+    const pr = clamp((t - 54) / 6);
+    ctx.fillStyle = C.green; ctx.fillRect(x, y + h - 26 * S, w * pr, 3 * S);
+    ctx.restore();
+  }
+}
+
+window.DUR = DUR;
+window.render = t => {
+  ctx.save();
+  ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
+  if (t < 6) {
+    drawSlate(t);
+  } else {
+    const ch = chapterAt(t);
+    const u = t - ch.p.t;
+    const Z = {
+      render: [1400, 500, 0.018], timeline: [1380, 520, 0.016], frames: [1370, 470, 0.016],
+      checks: [1350, 500, 0.016], formats: [1380, 560, 0.016], sound: [960, 600, 0.012],
+      source: [1350, 520, 0.016], styles: [1400, 470, 0.016], outro: [1400, 690, 0.012],
+    }[ch.p.id];
+    const z = 1 + Z[2] * clamp(u / 6);
+    ctx.save();
+    ctx.translate(Z[0] * S, Z[1] * S); ctx.scale(z, z); ctx.translate(-Z[0] * S, -Z[1] * S);
+    if (ch.p.id === 'render') drawRender(u);
+    else if (ch.p.id === 'timeline') drawTimeline(u);
+    else if (ch.p.id === 'frames') drawFrames(u);
+    else if (ch.p.id === 'checks') drawChecks(u);
+    else if (ch.p.id === 'formats') drawFormats(u);
+    else if (ch.p.id === 'sound') drawSound(u);
+    else if (ch.p.id === 'source') drawSource(u);
+    else if (ch.p.id === 'styles') drawStyles(u);
+    else drawOutro(u);
+    ctx.restore();
+    chrome(t, false);
+  }
+  ctx.restore();
+};
+
+const src = document.querySelectorAll('script')[1].textContent;
+const cjk = [...new Set((src.match(/[\u4e00-\u9fff]/g) || []))].join('');
+await Promise.all([
+  document.fonts.load(`700 ${Math.round(100 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`600 ${Math.round(20 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`400 ${Math.round(20 * S)}px "Noto Sans SC"`, cjk),
+]);
+await loadFonts([D(700, 68), D(400, 20), D(600, 20), MONO(400, 12), MONO(600, 12)]);
+window.render(0);
+window.READY = true;
+</script>
+</body>
+</html>
