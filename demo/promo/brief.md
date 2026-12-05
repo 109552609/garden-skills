@@ -16,7 +16,11 @@ Content basis: the repository README, each skill's README and SKILL.md. No
 invented features, numbers or testimonials. All visuals are code-generated.
 Brand: paper #F3F1EA, ink #14150F, signal green #0E7A4A, tint #DCE7D8.
 Type: Instrument Sans (display/UI), JetBrains Mono (labels), Fraunces (the
-article specimen only). Self-hosted OFL files in fonts/.
+article specimen only). Simplified Chinese falls back per glyph to Noto Sans SC
+(display/body) and Noto Serif SC (article specimen); both are OFL subsets built
+from the film's own character set. Self-hosted files in fonts/.
+Language: Simplified Chinese on-screen copy. Brand wordmark, skill ids,
+commands and URLs stay Latin.
 BGM: AI-synthesized (tier-1 score.mjs).
 SFX: AI-synthesized, same session and timeline.
 Narration: none.
@@ -67,8 +71,9 @@ Reel Read:
     white "specimen" plates with live miniatures; a green vine that grows one
     panel per section.
   palette: bg #F3F1EA · ink #14150F · signal #0E7A4A · tint #DCE7D8 · white #FFFFFF
-  type: display Instrument Sans 600/700, tracking −3.5%; labels JetBrains Mono
-    400/600, +12–20% tracking; article Fraunces 600.
+  type: display Instrument Sans 700 / Noto Sans SC 700 at 0 tracking (CJK has
+    no negative tracking); labels JetBrains Mono 400/600 with Noto Sans SC
+    fallback, +10–16% tracking; article Fraunces 600 / Noto Serif SC 600.
   motion: snap and glide only; springs damped ≥ 0.72 for UI plates; nothing
     overshoots. Camera: one continuous 1920 px pan per section, landing exactly
     on the section start; no zoom. Elements reveal by vertical mask wipe.

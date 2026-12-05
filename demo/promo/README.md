@@ -1,49 +1,47 @@
-# Garden Skills — 60 s promo
+# Garden Skills — 60 秒宣传片
 
-A one-minute release film for the six skills in this repository, made with the
-[`motion-showreel`](../../skills/motion-showreel) skill: a deterministic
-`render(t)` page rendered to H.264, with an AI-synthesized score on the same
-timeline.
+用 [`motion-showreel`](../../skills/motion-showreel) 技能制作的六技能发布短片：
+确定性的 `render(t)` 页面逐帧渲染成 H.264，配乐与音效共用同一条时间轴。
+画面文案为简体中文；品牌字标、技能 id、命令和链接保持英文。
 
-- **Video:** `garden-skills-promo.mp4` — 60.000 s · 1920×1080 · 30 fps ·
+- **视频**：`garden-skills-promo.mp4` — 60.000 s · 1920×1080 · 30 fps ·
   H.264 + AAC · −14 LUFS
-- **Poster:** `poster.png` — frame at 57 s
-- **Brief:** `brief.md` — direction, structure, sound plan and review notes
-- **Source:** `source/` — `index.html`, `timeline.js`, `score.mjs`
+- **海报**：`poster.png` — 第 57 秒画面
+- **创作说明**：`brief.md` — 方向、结构、声音方案与验收记录
+- **源码**：`source/` — `index.html`、`timeline.js`、`score.mjs`、`motion.js`、
+  `preview.js`、`build.sh`、`fonts/`（OFL 字体，含中文字子集）
 
-## What it shows
+## 分镜
 
-| Time | Section |
+| 时间 | 内容 |
 |---|---|
-| 0–8 s | Seed, grid grows, "SIX SKILLS. ONE GARDEN." |
+| 0–8 s | 种子落地、网格生长、「六种技能。一座花园。」 |
 | 8–14 s | 01 motion-showreel |
 | 14–20 s | 02 web-video-presentation |
 | 20–26 s | 03 web-design-engineer |
 | 26–32 s | 04 gpt-image-2 |
 | 32–38 s | 05 beautiful-article |
 | 38–44 s | 06 kb-retriever |
-| 44–50 s | Summary + install command |
-| 50–60 s | Wordmark, URL, six-petal flower |
+| 44–50 s | 汇总卡片 + 安装命令 |
+| 50–60 s | 字标、仓库地址、六瓣花 |
 
-Every specimen is drawn in code from the skills' real behaviour; no invented
-numbers or screenshots.
+每个小样都由代码按技能的真实行为绘制，没有虚构数字或截图。
 
-## Rebuild
+## 重新出片
 
 ```bash
-# from a motion-showreel project scaffold
 cp demo/promo/source/index.html .
 cp demo/promo/source/timeline.js .
 cp demo/promo/source/score.mjs .
+cp demo/promo/source/motion.js .
+cp demo/promo/source/preview.js .
+cp -r demo/promo/source/fonts .
 
-# fonts (OFL): Instrument Sans, JetBrains Mono, Fraunces
-# audio: kalimba / marimba / sub / pad / shaker / rim, built from score.mjs
-node scripts/audio.mjs build score.mjs
-
-# 1800 frames, 2 subframes for the pans
-SKILL=skills/motion-showreel sh build.sh --subframes 2
+node scripts/audio.mjs build score.mjs   # 配乐与音效
+SKILL=skills/motion-showreel sh build.sh --subframes 2 --workers 3
 ```
 
-`index.html` is the whole film: nine 1920 px world panels, a camera that pans
-between them, and six live miniatures. `timeline.js` holds the 120 BPM grid,
-panel starts, cues and holds — change the copy or timing there, then re-render.
+`index.html` 就是整支片子：9 个 1920 px 世界面板、一条贯穿的镜头横移、6 个实时
+小样。`timeline.js` 存放 120 BPM 网格、分镜起点与音效点——改文案或节奏后重新
+渲染即可。中文使用 Noto Sans SC / Noto Serif SC 子集，覆盖片中用到的全部字符；
+新增文案后需重新生成子集（见 `fonts/` 注释）。

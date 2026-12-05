@@ -8,6 +8,8 @@
   @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
   @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-style: normal; font-display: block; }
   @font-face { font-family: "Fraunces"; src: url(fonts/fraunces-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  @font-face { font-family: "Noto Sans SC"; src: url(fonts/noto-sans-sc-subset.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  @font-face { font-family: "Noto Serif SC"; src: url(fonts/noto-serif-sc-subset.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
   html, body { margin: 0; background: #F3F1EA; overflow: hidden; }
   canvas { display: block; }
 </style>
@@ -39,9 +41,9 @@ const C = {
   soft: 'rgba(20,21,15,0.06)',
 };
 
-const D = (w, px) => `${w} ${Math.round(px * S)}px "Instrument Sans", "Helvetica Neue", sans-serif`;
-const MONO = (w, px) => `${w} ${Math.round(px * S)}px "JetBrains Mono", monospace`;
-const SERIF = (w, px) => `${w} ${Math.round(px * S)}px "Fraunces", Georgia, serif`;
+const D = (w, px) => `${w} ${Math.round(px * S)}px "Instrument Sans", "Noto Sans SC", "Helvetica Neue", sans-serif`;
+const MONO = (w, px) => `${w} ${Math.round(px * S)}px "JetBrains Mono", "Noto Sans SC", monospace`;
+const SERIF = (w, px) => `${w} ${Math.round(px * S)}px "Fraunces", "Noto Serif SC", Georgia, serif`;
 
 // ── primitives ──────────────────────────────────────────────────────────────
 function T(str, x, y, font, color, o = {}) {
@@ -61,12 +63,18 @@ function measure(str, font, spacing = '0px') {
 }
 function wrap(str, maxW, font, spacing = '0px') {
   ctx.save(); ctx.font = font; ctx.letterSpacing = spacing;
-  const words = str.split(' '); const lines = []; let cur = '';
-  for (const w of words) {
-    const test = cur ? cur + ' ' + w : w;
-    if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test;
+  const lines = [];
+  for (const para of str.split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      const test = cur + ch;
+      if (cur && ctx.measureText(test).width > maxW) {
+        if ('，。、；：？！）」』%'.includes(ch)) { lines.push(cur + ch); cur = ''; }
+        else { lines.push(cur); cur = ch; }
+      } else cur = test;
+    }
+    if (cur) lines.push(cur);
   }
-  if (cur) lines.push(cur);
   ctx.restore(); return lines;
 }
 function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, Math.max(w, 0.01), Math.max(h, 0.01), r); }
@@ -139,30 +147,30 @@ const tc = t => {
 };
 const pad2 = n => String(n).padStart(2, '0');
 const SKILLS = [
-  { id: 'motion-showreel', cat: 'MOTION / CODE VIDEO', title: ['Motion,', 'written in code.'],
-    desc: 'A deterministic render(t) page becomes an MP4 film — with editable source, music and sound effects on one timeline.',
-    chips: ['MP4 + source', '5–60 s', '43 styles'], plate: 'RENDER(T) → MP4',
-    detail: 'STILLS · CONTACT SHEETS · PROXIES · MASTERS' },
-  { id: 'web-video-presentation', cat: 'WEB VIDEO / PRESENTATION', title: ['Articles', 'become talks.'],
-    desc: 'Turn a script into a click-driven 16:9 web presentation, then screen-record it as a clean, cinematic video.',
-    chips: ['23 themes', '16:9 stage', 'Optional TTS'], plate: 'SCRIPT → SLIDES → VIDEO',
-    detail: 'SCRIPT · THEME · OUTLINE · RECORD' },
-  { id: 'web-design-engineer', cat: 'DESIGN / FRONTEND', title: ['Designed,', 'not default.'],
-    desc: 'A design engineer reads the brief, declares a system, and ships front-end work that looks deliberate.',
-    chips: ['25 recipes', 'Design tokens', 'Anti-cliché'], plate: 'BRIEF → INTERFACE',
-    detail: 'DESIGN READ · SYSTEM · V0 → V1' },
-  { id: 'gpt-image-2', cat: 'IMAGE / PROMPTING', title: ['Images,', 'art-directed.'],
-    desc: 'Structured prompts for posters, UI mockups, infographics, diagrams and product visuals — across three runtime modes.',
-    chips: ['79 templates', '18 categories', 'Edit + generate'], plate: 'PROMPT → IMAGE',
-    detail: 'GENERATE · EDIT · DELEGATE · ADVISOR' },
-  { id: 'beautiful-article', cat: 'CONTENT / HTML', title: ['Any source,', 'beautifully set.'],
-    desc: 'A URL, PDF, DOCX or Markdown file becomes one offline-friendly HTML article with real editorial design.',
-    chips: ['Single file', 'Offline', 'URL → article'], plate: 'SOURCE → ARTICLE',
-    detail: 'URL · PDF · DOCX · MARKDOWN · SCREENSHOT' },
-  { id: 'kb-retriever', cat: 'RETRIEVAL / LOCAL', title: ['Answers from', 'your own docs.'],
-    desc: 'Walks a hierarchical index, greps, and reads only small windows — local retrieval that never loads whole files.',
-    chips: ['PDF · Excel · MD', '5 rounds max', 'Low tokens'], plate: 'INDEX → ANSWER',
-    detail: 'INDEX · GREP · WINDOWED READ · CITE' },
+  { id: 'motion-showreel', cat: '动态 / 代码视频', title: ['把动态，', '写进代码。'],
+    desc: '确定性的 render(t) 页面，变成 MP4 影片。\n源码、配乐、音效共用一条时间轴。',
+    chips: ['MP4 + 源码', '5–60 秒', '43 种风格'], plate: '渲染(t) → MP4',
+    detail: '静帧 · 联系表 · 代理 · 成片' },
+  { id: 'web-video-presentation', cat: '网页视频 / 演示', title: ['文章，', '变成演讲。'],
+    desc: '把脚本变成可点击的 16:9 网页演示，\n再录成干净、有电影感的视频。',
+    chips: ['23 套主题', '16:9 舞台', '可选配音'], plate: '脚本 → 幻灯片 → 视频',
+    detail: '脚本 · 主题 · 大纲 · 录制' },
+  { id: 'web-design-engineer', cat: '设计 / 前端', title: ['设计感，', '不是默认。'],
+    desc: '设计工程师读懂简报，先声明系统，\n再交付看起来经过推敲的前端。',
+    chips: ['25 套配方', '设计令牌', '反套路'], plate: '简报 → 界面',
+    detail: '设计阅读 · 系统 · V0 → V1' },
+  { id: 'gpt-image-2', cat: '图像 / 提示词', title: ['图像，', '也要艺术指导。'],
+    desc: '为海报、界面稿、信息图、图表\n和产品视觉编写结构化提示词。',
+    chips: ['79 个模板', '18 个类别', '生成 + 编辑'], plate: '提示词 → 图像',
+    detail: '生成 · 编辑 · 委派 · 顾问' },
+  { id: 'beautiful-article', cat: '内容 / HTML', title: ['任何来源，', '都能好好排版。'],
+    desc: '一个链接、PDF、DOCX 或 Markdown 文件，\n变成单文件、离线可读的 HTML 文章。',
+    chips: ['单文件', '离线可用', '链接 → 文章'], plate: '来源 → 文章',
+    detail: '链接 · PDF · DOCX · MARKDOWN · 截图' },
+  { id: 'kb-retriever', cat: '检索 / 本地', title: ['答案来自', '你的文档。'],
+    desc: '沿层级索引逐层查找，grep，\n只读小窗口，从不加载整份文件。',
+    chips: ['PDF · Excel · MD', '最多 5 轮', '低 Token'], plate: '索引 → 答案',
+    detail: '索引 · GREP · 窗口阅读 · 引用' },
 ];
 
 // ── background grid ─────────────────────────────────────────────────────────
@@ -185,8 +193,8 @@ function drawIntro(t, ox) {
   T('00 — 06', ox + W - M, 96 * S, MONO(600, 10.5), C.green, { align: 'right', spacing: '0.1em', alpha: seg(t, 0.55, 0.85) });
   const rk = snap(seg(t, 0.45, 1.5));
   rule(ox + M, 130 * S, ox + M + (W - 2 * M) * rk, 130 * S, 'rgba(20,21,15,0.55)', 1);
-  T('00 / SEED', seedX + 26 * S, seedY - 74 * S, MONO(600, 10), C.green, { spacing: '0.16em', alpha: seg(t, 0.7, 1.0) });
-  T('A GARDEN OF SIX SKILLS', seedX + 26 * S, seedY - 54 * S, MONO(400, 9.5), C.grey, { spacing: '0.12em', alpha: seg(t, 0.85, 1.15) });
+  T('00 / 种子', seedX + 26 * S, seedY - 74 * S, MONO(600, 10), C.green, { spacing: '0.16em', alpha: seg(t, 0.7, 1.0) });
+  T('六种技能，一座花园', seedX + 26 * S, seedY - 54 * S, MONO(400, 9.5), C.grey, { spacing: '0.12em', alpha: seg(t, 0.85, 1.15) });
 
   // the vine leaves the seed
   const grow = spring(t - 1.15, { freq: 1.9, damp: 0.95 });
@@ -205,25 +213,25 @@ function drawIntro(t, ox) {
   }
 
   // eyebrow + title
-  T('A COLLECTION OF AGENT SKILLS', ox + M, 236 * S, MONO(600, 13), C.green,
-    { spacing: '0.2em', alpha: seg(t, 1.45, 1.75) });
+  T('为智能体准备的一组技能', ox + M, 236 * S, MONO(600, 13), C.green,
+    { spacing: '0.1em', alpha: seg(t, 1.45, 1.75) });
   const k1 = snap(seg(t, 1.6, 2.15)), k2 = snap(seg(t, 1.92, 2.47));
-  reveal('SIX SKILLS.', ox + M, 400 * S, 136, D(700, 136), k1, C.ink, { spacing: '-0.035em' });
-  reveal('ONE GARDEN', ox + M, 543 * S, 136, D(700, 136), k2, C.ink, { spacing: '-0.035em' });
+  reveal('六种技能。', ox + M, 400 * S, 136, D(700, 136), k1, C.ink, { spacing: '0em' });
+  reveal('一座花园。', ox + M, 543 * S, 136, D(700, 136), k2, C.ink, { spacing: '0em' });
   const dotK = spring(t - 2.42, { freq: 3.2, damp: 0.5 });
   if (dotK > 0.01) {
-    const w = measure('ONE GARDEN', D(700, 136), '-0.035em');
+    const w = measure('一座花园。', D(700, 136), '0em');
     ctx.beginPath(); ctx.arc(ox + M + w + 16 * S, 543 * S - 14 * S, 10 * S * dotK, 0, TAU);
     ctx.fillStyle = C.green; ctx.fill();
   }
-  T('Production-ready skills for Claude Code, Cursor and Codex.', ox + M, 620 * S, D(400, 25), C.ink,
+  T('为 Claude Code、Cursor 与 Codex 打造。', ox + M, 620 * S, D(400, 25), C.ink,
     { alpha: seg(t, 2.8, 3.15) });
-  T('Install once. Let the agent pick the right one.', ox + M, 656 * S, D(400, 25), C.grey,
+  T('安装一次，让智能体自己挑选。', ox + M, 656 * S, D(400, 25), C.grey,
     { alpha: seg(t, 3.0, 3.35) });
 
   // the six names, one per eighth note
   const lx = ox + W * 0.615;
-  T('THE TOUR', lx, 300 * S, MONO(600, 11), C.grey, { spacing: '0.18em', alpha: seg(t, 4.05, 4.3) });
+  T('技能一览', lx, 300 * S, MONO(600, 11), C.grey, { spacing: '0.18em', alpha: seg(t, 4.05, 4.3) });
   SKILLS.forEach((s, i) => {
     const k = spring(t - (4.35 + i * 0.15), { freq: 3.0, damp: 0.9 });
     if (k <= 0.002) return;
@@ -251,8 +259,8 @@ function drawSkill(t, ox, i) {
   T(`${pad2(p)} — 06`, ox + W - M, 982 * S, MONO(600, 10.5), C.green, { align: 'right', spacing: '0.1em' });
 
   // headline
-  reveal(spec.title[0], ox + M, 300 * S, 84, D(700, 84), snap(seg(uu, 0.02, 0.42)), C.ink, { spacing: '-0.035em' });
-  reveal(spec.title[1], ox + M, 390 * S, 84, D(700, 84), snap(seg(uu, 0.12, 0.52)), C.ink, { spacing: '-0.035em' });
+  reveal(spec.title[0], ox + M, 300 * S, 84, D(700, 84), snap(seg(uu, 0.02, 0.42)), C.ink, { spacing: '0em' });
+  reveal(spec.title[1], ox + M, 390 * S, 84, D(700, 84), snap(seg(uu, 0.12, 0.52)), C.ink, { spacing: '0em' });
 
   // description
   const dl = wrap(spec.desc, 640 * S, D(400, 23.5));
@@ -285,7 +293,7 @@ function drawSkill(t, ox, i) {
 
   // plate
   const px = ox + W - 1018 * S - M, py = 190 * S;
-  plate(px, py, 1018 * S, 660 * S, `SPECIMEN ${pad2(p)}`, spec.plate);
+  plate(px, py, 1018 * S, 660 * S, `样本 ${pad2(p)}`, spec.plate);
   ctx.save();
   const ix = px + 32 * S, iy = py + 76 * S, iw = 954 * S, ih = 550 * S;
   ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.clip();
@@ -316,7 +324,7 @@ function demoMotion(x, y, w, h, u) {
   // right column
   const rx = x + pw + 34 * S;
   T('MP4', rx, y + 62 * S, D(700, 50), C.ink, { spacing: '-0.03em' });
-  T('EDITABLE SOURCE', rx + 2 * S, y + 84 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
+  T('可编辑源码', rx + 2 * S, y + 84 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
   T(tc(u), rx + 2 * S, y + 122 * S, MONO(400, 17), C.grey);
   for (let i = 0; i < 3; i++) {
     const fy = y + 146 * S + i * 62 * S;
@@ -327,12 +335,12 @@ function demoMotion(x, y, w, h, u) {
     const kk = (i + 1) / 4;
     ctx.beginPath(); ctx.roundRect(rx + 38 * S, fy + 12 * S, 30 * S, 28 * S, lerp(1, 14 * S, kk)); ctx.fillStyle = C.ink; ctx.fill();
     T(`0${i + 1}`, rx + 9 * S, fy + 44 * S, MONO(600, 8.5), i === active ? C.green : C.grey);
-    T(['HOOK', 'SCENE', 'RESOLVE'][i], rx + 78 * S, fy + 32 * S, MONO(400, 7.5), C.grey, { spacing: '0.1em' });
+    T(['开场', '场景', '收束'][i], rx + 78 * S, fy + 32 * S, MONO(400, 7.5), C.grey, { spacing: '0.1em' });
   }
 
   // timeline
   const ty = y + ph + 32 * S;
-  T('TIMELINE', x, ty, MONO(600, 9.5), C.grey, { spacing: '0.16em' });
+  T('时间轴', x, ty, MONO(600, 9.5), C.grey, { spacing: '0.16em' });
   T('120 BPM · 4/4', x + w, ty, MONO(400, 9.5), C.grey, { align: 'right' });
   const ly = ty + 16 * S;
   rule(x, ly, x + w, ly, 'rgba(20,21,15,0.16)', 1);
@@ -340,7 +348,7 @@ function demoMotion(x, y, w, h, u) {
     const tx = x + (w / 32) * i;
     rule(tx, ly, tx, ly + (i % 4 === 0 ? 12 : 6) * S, 'rgba(20,21,15,0.22)', 1);
   }
-  const blocks = [['HOOK', 0.34], ['SCENES', 0.38], ['RESOLVE', 0.28]];
+  const blocks = [['开场', 0.34], ['场景', 0.38], ['收束', 0.28]];
   let bx = x;
   blocks.forEach(([label, frac], i) => {
     const bw = w * frac - 4 * S;
@@ -352,7 +360,7 @@ function demoMotion(x, y, w, h, u) {
   const phx = x + (lt / 4) * w;
   rule(phx, ly - 6 * S, phx, ly + 52 * S, C.green, 2);
   ctx.beginPath(); ctx.arc(phx, ly - 6 * S, 3.5 * S, 0, TAU); ctx.fillStyle = C.green; ctx.fill();
-  T('DETERMINISTIC · FRAMES → FFMPEG', x, y + h - 6 * S, MONO(400, 9), C.grey, { spacing: '0.12em' });
+  T('确定性 · 帧 → FFMPEG', x, y + h - 6 * S, MONO(400, 9), C.grey, { spacing: '0.12em' });
 }
 
 // ── 02 web-video-presentation ───────────────────────────────────────────────
@@ -361,17 +369,17 @@ function demoPresentation(x, y, w, h, u) {
   rr(x, y, sw, sh, 2 * S); ctx.fillStyle = '#FBFAF6'; ctx.fill();
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2 * S; ctx.stroke();
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, sw, sh); ctx.clip();
-  T('CHAPTER 02 / 05', x + 26 * S, y + 34 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  T('第 02 / 05 章', x + 26 * S, y + 34 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
   const rec = 0.5 + 0.5 * Math.sin(u * 4);
   ctx.beginPath(); ctx.arc(x + sw - 64 * S, y + 30 * S, 4 * S, 0, TAU); ctx.fillStyle = C.green; ctx.globalAlpha = 0.4 + 0.6 * rec; ctx.fill(); ctx.globalAlpha = 1;
   T('REC', x + sw - 54 * S, y + 34 * S, MONO(600, 8.5), C.grey, { spacing: '0.14em' });
 
   const flip = snap(seg(u, 2.55, 2.85));
-  const head = flip < 0.5 ? ['Ideas,', 'in motion.'] : ['Recorded,', 'not rehearsed.'];
+  const head = flip < 0.5 ? ['想法，', '动起来。'] : ['录下来，', '不排练。'];
   ctx.save();
   ctx.beginPath(); ctx.rect(x + 26 * S, y + 66 * S, sw * 0.62, 104 * S); ctx.clip();
-  T(head[0], x + 26 * S, y + 114 * S, D(700, 40), C.ink, { spacing: '-0.035em' });
-  T(head[1], x + 26 * S, y + 156 * S, D(700, 40), C.green, { spacing: '-0.035em' });
+  T(head[0], x + 26 * S, y + 114 * S, D(700, 40), C.ink, { spacing: '0em' });
+  T(head[1], x + 26 * S, y + 156 * S, D(700, 40), C.green, { spacing: '0em' });
   ctx.restore();
   [0.86, 0.72, 0.55].forEach((fr, i) => {
     ctx.fillStyle = 'rgba(20,21,15,0.14)';
@@ -379,7 +387,7 @@ function demoPresentation(x, y, w, h, u) {
   });
   const btnX = x + sw - 96 * S, btnY = y + sh - 58 * S;
   rr(btnX, btnY, 70 * S, 32 * S, 16 * S); ctx.fillStyle = C.ink; ctx.fill();
-  T('NEXT', btnX + 35 * S, btnY + 21 * S, MONO(600, 8.5), C.paper, { align: 'center', spacing: '0.12em' });
+  T('下一张', btnX + 35 * S, btnY + 21 * S, MONO(600, 8.5), C.paper, { align: 'center', spacing: '0.12em' });
   const ck = glide(seg(u, 1.5, 2.4));
   const press = pulse(u, 2.6, 0.16, 0.05);
   cursor(lerp(x + sw - 220 * S, btnX + 42 * S, ck), lerp(y + sh - 104 * S, btnY + 20 * S, ck), press);
@@ -387,10 +395,10 @@ function demoPresentation(x, y, w, h, u) {
     ctx.fillStyle = i < 5 ? C.green : 'rgba(20,21,15,0.16)';
     ctx.fillRect(x + 26 * S + i * 14 * S, y + sh - 22 * S, 8 * S, 3 * S);
   }
-  T('04 / 12', x + sw - 26 * S, y + sh - 20 * S, MONO(400, 8.5), C.grey, { align: 'right' });
+  T('04 / 12', x + 26 * S, y + sh - 20 * S, MONO(400, 8.5), C.grey, { align: 'left' });
   ctx.restore();
 
-  T('THEMES', x, y + sh + 24 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  T('主题', x, y + sh + 24 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
   const active = Math.floor(u / 0.55) % 8;
   for (let i = 0; i < 8; i++) {
     const tx = x + i * 36 * S, ty = y + sh + 34 * S;
@@ -399,9 +407,9 @@ function demoPresentation(x, y, w, h, u) {
     ctx.fill(); ctx.strokeStyle = i === active ? C.green : 'rgba(20,21,15,0.2)';
     ctx.lineWidth = (i === active ? 2 : 0.8) * S; ctx.stroke();
   }
-  T('23 BUILT-IN', x + 8 * 36 * S + 6 * S, y + sh + 47 * S, MONO(400, 8), C.grey);
+  T('23 套内置', x + 8 * 36 * S + 6 * S, y + sh + 47 * S, MONO(400, 8), C.grey);
 
-  T('STORYBOARD', x, y + sh + 76 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  T('分镜', x, y + sh + 76 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
   const step = Math.min(2, Math.floor(u / 2.2));
   for (let i = 0; i < 3; i++) {
     const tx = x + i * 160 * S, ty = y + sh + 86 * S, tw = 150 * S, th = 84 * S;
@@ -417,8 +425,8 @@ function demoPresentation(x, y, w, h, u) {
   }
 
   const rx = x + sw + 30 * S;
-  T('THE FLOW', rx, y + 18 * S, MONO(600, 9.5), C.grey, { spacing: '0.16em' });
-  [['01', 'SCRIPT'], ['02', 'THEME'], ['03', 'OUTLINE'], ['04', 'RECORD']].forEach(([n, label], i) => {
+  T('流程', rx, y + 18 * S, MONO(600, 9.5), C.grey, { spacing: '0.16em' });
+  [['01', '脚本'], ['02', '主题'], ['03', '大纲'], ['04', '录制']].forEach(([n, label], i) => {
     const k = seg(u, 0.2 + i * 0.55, 0.55 + i * 0.55);
     const cy = y + (50 + i * 52) * S;
     T(n, rx, cy + 14 * S, MONO(600, 10), k > 0.5 ? C.green : C.grey);
@@ -431,7 +439,7 @@ function demoPresentation(x, y, w, h, u) {
     }
   });
   T('16:9 · 1920×1080', rx, y + 278 * S, MONO(400, 9), C.grey, { spacing: '0.1em' });
-  T('CLICK → STEP', rx, y + 296 * S, MONO(400, 9), C.grey, { spacing: '0.1em' });
+  T('点击 → 翻页', rx, y + 296 * S, MONO(400, 9), C.grey, { spacing: '0.1em' });
 }
 
 function bars(x, y, w, rows, gap = 9, h = 5, color = 'rgba(20,21,15,0.17)', seed = 1) {
@@ -455,9 +463,9 @@ function demoDesign(x, y, w, h, u) {
   rr(x + 66 * S, y + 8 * S, 210 * S, 17 * S, 3 * S); ctx.fillStyle = C.white; ctx.fill();
   T('garden.studio', x + 76 * S, y + 20 * S, MONO(400, 8), C.grey);
 
-  T('STUDIO', x + 26 * S, y + 62 * S, MONO(600, 8), C.grey, { spacing: '0.18em' });
-  T('Objects for a', x + 26 * S, y + 126 * S, D(700, 34), C.ink, { spacing: '-0.035em' });
-  T('slower web.', x + 26 * S, y + 162 * S, D(700, 34), C.green, { spacing: '-0.035em' });
+  T('工作室', x + 26 * S, y + 62 * S, MONO(600, 8), C.grey, { spacing: '0.18em' });
+  T('为更慢的网页，', x + 26 * S, y + 126 * S, D(700, 34), C.ink, { spacing: '0em' });
+  T('做点东西。', x + 26 * S, y + 162 * S, D(700, 34), C.green, { spacing: '0em' });
   bars(x + 26 * S, y + 188 * S, 210 * S, 3, 11, 4.5);
 
   const press = pulse(u, 2.55, 0.18, 0.05);
@@ -465,7 +473,7 @@ function demoDesign(x, y, w, h, u) {
   ctx.save();
   ctx.translate(x + 26 * S, ctaY); ctx.scale(1 - 0.04 * press, 1 - 0.04 * press);
   rr(0, 0, 150 * S, 36 * S, 2 * S); ctx.fillStyle = C.green; ctx.fill();
-  T('View collection', 16 * S, 23 * S, MONO(600, 9.5), C.paper, { spacing: '0.06em' });
+  T('查看合集', 16 * S, 23 * S, MONO(600, 9.5), C.paper, { spacing: '0.06em' });
   ctx.restore();
 
   [0, 1].forEach(i => {
@@ -492,7 +500,7 @@ function demoDesign(x, y, w, h, u) {
     const tw = 196 * S, tx = x + bw - tw + (1 - tk) * tw;
     ctx.fillStyle = C.white; ctx.fillRect(tx, y + 32 * S, tw, bh - 32 * S);
     rule(tx, y + 32 * S, tx, y + bh, C.ink, 1);
-    T('DESIGN TOKENS', tx + 18 * S, y + 62 * S, MONO(600, 8), C.grey, { spacing: '0.14em' });
+    T('设计令牌', tx + 18 * S, y + 62 * S, MONO(600, 8), C.grey, { spacing: '0.14em' });
     [C.ink, C.green, C.tint, C.paper].forEach((c, i) => {
       rr(tx + 18 * S + i * 40 * S, y + 76 * S, 32 * S, 32 * S, 2 * S);
       ctx.fillStyle = c; ctx.fill();
@@ -508,15 +516,15 @@ function demoDesign(x, y, w, h, u) {
 
   const rx = x + bw + 34 * S;
   T('25', rx, y + 74 * S, D(700, 58), C.ink, { spacing: '-0.04em' });
-  T('STYLE RECIPES', rx + 2 * S, y + 96 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
+  T('风格配方', rx + 2 * S, y + 96 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
   const active = Math.floor(u / 0.95) % 4;
   ['LINEAR', 'AESOP', 'STRIPE PRESS', 'PENTAGRAM'].forEach((n, i) => {
     const cy = y + 132 * S + i * 26 * S;
     T(n, rx, cy, MONO(i === active ? 600 : 400, 10), i === active ? C.ink : C.grey);
     if (i === active) { ctx.fillStyle = C.green; ctx.fillRect(rx - 10 * S, cy - 7 * S, 4 * S, 8 * S); }
   });
-  T('ANTI-CLICHÉ BLOCKLIST', rx, y + 268 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
-  T('DESIGN SYSTEM FIRST', rx, y + 286 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('反套路清单', rx, y + 268 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('设计系统优先', rx, y + 286 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
 }
 
 // ── 04 gpt-image-2 ──────────────────────────────────────────────────────────
@@ -572,8 +580,8 @@ function tileArt(i, x, y, s, t) {
 function demoImage(x, y, w, h, u) {
   rr(x, y, 620 * S, 46 * S, 3 * S); ctx.fillStyle = '#F7F5EF'; ctx.fill();
   ctx.strokeStyle = 'rgba(20,21,15,0.2)'; ctx.lineWidth = 1 * S; ctx.stroke();
-  T('PROMPT', x + 14 * S, y + 17 * S, MONO(600, 7.5), C.grey, { spacing: '0.16em' });
-  const full = 'risograph poster, two inks, garden tools';
+  T('提示词', x + 14 * S, y + 17 * S, MONO(600, 7.5), C.grey, { spacing: '0.16em' });
+  const full = '孔版海报，双色，园艺工具';
   const n = Math.min(full.length, Math.floor(u * 22));
   const typed = full.slice(0, n);
   T(typed, x + 14 * S, y + 36 * S, MONO(400, 11), C.ink);
@@ -600,16 +608,16 @@ function demoImage(x, y, w, h, u) {
 
   const rx = x + 3 * s + 2 * g + 30 * S;
   T('79', rx, y + 86 * S, D(700, 62), C.ink, { spacing: '-0.04em' });
-  T('PROMPT TEMPLATES', rx + 2 * S, y + 108 * S, MONO(600, 9.5), C.green, { spacing: '0.14em' });
-  const cats = ['POSTERS', 'UI MOCKUPS', 'INFOGRAPHICS', 'DIAGRAMS'];
+  T('提示词模板', rx + 2 * S, y + 108 * S, MONO(600, 9.5), C.green, { spacing: '0.14em' });
+  const cats = ['海报', '界面稿', '信息图', '图表'];
   const act = Math.floor(u / 1.1) % 4;
   cats.forEach((c, i) => {
     const cy = y + 150 * S + i * 28 * S;
     T(c, rx, cy, MONO(i === act ? 600 : 400, 9.5), i === act ? C.ink : C.grey);
     if (i === act) { ctx.fillStyle = C.green; ctx.fillRect(rx - 10 * S, cy - 7 * S, 4 * S, 8 * S); }
   });
-  T('18 CATEGORIES', rx, y + 292 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
-  T('3 RUNTIME MODES', rx, y + 310 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('18 个类别', rx, y + 292 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('3 种运行模式', rx, y + 310 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
 }
 
 // ── 05 beautiful-article ────────────────────────────────────────────────────
@@ -629,10 +637,10 @@ function demoArticle(x, y, w, h, u) {
   const scroll = u * 5 * S;
   ctx.translate(0, -scroll);
 
-  T('FIELD NOTES · NO. 12', x + 30 * S, py + 36 * S, MONO(600, 7.5), C.green, { spacing: '0.18em' });
-  T('The garden', x + 30 * S, py + 88 * S, SERIF(600, 38), C.ink, { spacing: '-0.02em' });
-  T('is a system.', x + 30 * S, py + 128 * S, SERIF(600, 38), C.ink, { spacing: '-0.02em' });
-  T('Words by A. Gardener  ·  6 min read', x + 30 * S, py + 152 * S, MONO(400, 7.5), C.grey);
+  T('田野笔记 · 第 12 期', x + 30 * S, py + 36 * S, MONO(600, 7.5), C.green, { spacing: '0.18em' });
+  T('花园是', x + 30 * S, py + 88 * S, SERIF(600, 38), C.ink, { spacing: '0em' });
+  T('一个系统。', x + 30 * S, py + 128 * S, SERIF(600, 38), C.ink, { spacing: '0em' });
+  T('文 / A. Gardener · 6 分钟', x + 30 * S, py + 152 * S, MONO(400, 7.5), C.grey);
   rule(x + 30 * S, py + 168 * S, x + pw - 30 * S, py + 168 * S, 'rgba(20,21,15,0.2)', 1);
 
   T('T', x + 28 * S, py + 226 * S, SERIF(600, 62), C.green);
@@ -641,8 +649,8 @@ function demoArticle(x, y, w, h, u) {
   bars(x + 316 * S, py + 196 * S, 250 * S, 8, 11, 4, 'rgba(20,21,15,0.18)', 6);
 
   rule(x + 30 * S, py + 300 * S, x + 46 * S, py + 300 * S, C.green, 3);
-  T('“A skill is a seed,', x + 60 * S, py + 304 * S, SERIF(600, 17), C.ink);
-  T('not a script.”', x + 60 * S, py + 326 * S, SERIF(600, 17), C.ink);
+  T('「技能是种子，', x + 60 * S, py + 304 * S, SERIF(600, 17), C.ink);
+  T('不是脚本。」', x + 60 * S, py + 326 * S, SERIF(600, 17), C.ink);
 
   rr(x + 316 * S, py + 288 * S, 250 * S, 118 * S, 1.5 * S); ctx.fillStyle = C.tint; ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.rect(x + 316 * S, py + 288 * S, 250 * S, 118 * S); ctx.clip();
@@ -656,16 +664,16 @@ function demoArticle(x, y, w, h, u) {
     }
   }
   ctx.restore();
-  T('FIG. 1 — SKILLS GROW IN PATCHES', x + 316 * S, py + 420 * S, MONO(400, 7), C.grey, { spacing: '0.1em' });
+  T('图 1 — 技能成片生长', x + 316 * S, py + 420 * S, MONO(400, 7), C.grey, { spacing: '0.1em' });
 
   bars(x + 30 * S, py + 360 * S, 246 * S, 3, 11, 4, 'rgba(20,21,15,0.18)', 8);
-  T('ONE FILE · WORKS OFFLINE', x + 30 * S, py + 424 * S, MONO(600, 7.5), C.green, { spacing: '0.14em' });
+  T('单文件 · 离线可用', x + 30 * S, py + 424 * S, MONO(600, 7.5), C.green, { spacing: '0.14em' });
   ctx.restore();
   rr(x, py, pw, ph, 2 * S); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2 * S; ctx.stroke();
 
   const rx = x + pw + 34 * S;
   T('1', rx, y + 74 * S, D(700, 58), C.ink, { spacing: '-0.04em' });
-  T('FILE OUT', rx + 2 * S, y + 96 * S, MONO(600, 9.5), C.green, { spacing: '0.14em' });
+  T('输出文件', rx + 2 * S, y + 96 * S, MONO(600, 9.5), C.green, { spacing: '0.14em' });
   ['URL', 'PDF', 'DOCX', 'MD'].forEach((s, i) => {
     const k = seg(u, 0.4 + i * 0.35, 0.7 + i * 0.35);
     const cy = y + 132 * S + i * 28 * S;
@@ -674,19 +682,19 @@ function demoArticle(x, y, w, h, u) {
     ctx.strokeStyle = k > 0.5 ? C.green : 'rgba(20,21,15,0.2)'; ctx.lineWidth = 1 * S; ctx.stroke();
     if (k > 0.5) { ctx.beginPath(); ctx.arc(rx + 54 * S, cy - 3 * S, 2 * S, 0, TAU); ctx.fillStyle = C.green; ctx.fill(); }
   });
-  T('EDITORIAL TYPE', rx, y + 268 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
-  T('REACTICLE BLOCKS', rx, y + 286 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('编辑排版', rx, y + 268 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('文章模块', rx, y + 286 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
 }
 
 // ── 06 kb-retriever ─────────────────────────────────────────────────────────
 function demoRetrieval(x, y, w, h, u) {
-  T('KNOWLEDGE/', x, y + 4 * S, MONO(600, 8), C.grey, { spacing: '0.16em' });
+  T('知识库/', x, y + 20 * S, MONO(600, 8), C.grey, { spacing: '0.16em' });
   const rows = [
     ['▾ knowledge/', 0], ['  data_structure.md', 1], ['▾ guides/', 0], ['  deploy.md', 2],
     ['  environments.md', 1], ['▾ api/', 0], ['  auth.md', 1], ['  limits.xlsx', 1],
   ];
   rows.forEach(([name, hl], i) => {
-    const ry = y + (28 + i * 24) * S;
+    const ry = y + (44 + i * 24) * S;
     const on = hl === 2 && u > 1.1;
     if (on) { rr(x - 6 * S, ry - 12 * S, 232 * S, 20 * S, 2 * S); ctx.fillStyle = C.tint; ctx.fill(); }
     T(name, x, ry, MONO(on ? 600 : 400, 9.5), on ? C.green : i === 0 ? C.ink : 'rgba(20,21,15,0.62)');
@@ -695,13 +703,13 @@ function demoRetrieval(x, y, w, h, u) {
   const qx = x + 262 * S;
   rr(qx, y, 592 * S, 40 * S, 3 * S); ctx.fillStyle = '#F7F5EF'; ctx.fill();
   ctx.strokeStyle = u > 0.8 ? C.green : 'rgba(20,21,15,0.2)'; ctx.lineWidth = 1.2 * S; ctx.stroke();
-  T('QUERY', qx + 12 * S, y + 14 * S, MONO(600, 7), C.grey, { spacing: '0.16em' });
-  const q = 'where is the deploy target?';
+  T('查询', qx + 12 * S, y + 14 * S, MONO(600, 7), C.grey, { spacing: '0.16em' });
+  const q = '部署目标写在哪里？';
   const n = Math.min(q.length, Math.floor(u * 26));
   T(q.slice(0, n), qx + 12 * S, y + 31 * S, MONO(400, 10.5), C.ink);
   if (Math.floor(u * 2) % 2 === 0) { ctx.fillStyle = C.green; ctx.fillRect(qx + 14 * S + measure(q.slice(0, n), MONO(400, 10.5)), y + 23 * S, 1.6 * S, 11 * S); }
 
-  T('RESULTS', qx, y + 62 * S, MONO(600, 7.5), C.grey, { spacing: '0.16em' });
+  T('结果', qx, y + 62 * S, MONO(600, 7.5), C.grey, { spacing: '0.16em' });
   [['guides/deploy.md', 'L42–58', 0.92], ['guides/environments.md', 'L8–21', 0.74], ['api/limits.xlsx', 'sheet 2', 0.51]].forEach(([f, r, score], i) => {
     const k = spring(u - (0.55 + i * 0.14), { freq: 3.2, damp: 0.85 });
     if (k <= 0.01) return;
@@ -720,17 +728,17 @@ function demoRetrieval(x, y, w, h, u) {
     ctx.save(); ctx.globalAlpha *= clamp(ak); ctx.translate(0, (1 - ak) * 10 * S);
     rr(qx, ay, 592 * S, 108 * S, 2 * S); ctx.fillStyle = C.white; ctx.fill();
     ctx.strokeStyle = C.ink; ctx.lineWidth = 1 * S; ctx.stroke();
-    T('ANSWER', qx + 16 * S, ay + 22 * S, MONO(600, 7.5), C.green, { spacing: '0.16em' });
-    T('The deploy target lives in guides/deploy.md,', qx + 16 * S, ay + 48 * S, D(400, 15), C.ink);
-    T('under the “Environments” section.', qx + 16 * S, ay + 70 * S, D(400, 15), C.ink);
+    T('答案', qx + 16 * S, ay + 22 * S, MONO(600, 7.5), C.green, { spacing: '0.16em' });
+    T('部署目标写在 guides/deploy.md，', qx + 16 * S, ay + 48 * S, D(400, 15), C.ink);
+    T('位于「Environments」一节。', qx + 16 * S, ay + 70 * S, D(400, 15), C.ink);
     rr(qx + 16 * S, ay + 84 * S, 42 * S, 16 * S, 8 * S); ctx.fillStyle = C.tint; ctx.fill();
     T('[1] deploy.md', qx + 22 * S, ay + 95 * S, MONO(600, 6.5), C.green);
     rr(qx + 64 * S, ay + 84 * S, 54 * S, 16 * S, 8 * S); ctx.fillStyle = C.tint; ctx.fill();
     T('[2] environments', qx + 70 * S, ay + 95 * S, MONO(600, 6.5), C.green);
     ctx.restore();
   }
-  T('ROUND 2 / 5', qx + 592 * S, y + 62 * S, MONO(600, 8), C.green, { align: 'right', spacing: '0.12em' });
-  T('GREP → WINDOWED READ → ANSWER', qx, y + h - 6 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
+  T('第 2 / 5 轮', qx + 592 * S, y + 62 * S, MONO(600, 8), C.green, { align: 'right', spacing: '0.12em' });
+  T('GREP → 窗口读取 → 答案', qx, y + h - 6 * S, MONO(400, 8), C.grey, { spacing: '0.1em' });
 }
 
 // ── summary ─────────────────────────────────────────────────────────────────
@@ -764,13 +772,13 @@ function glyph(i, x, y, s) {
 
 function drawSummary(t, ox) {
   const u = t - 44;
-  T('THE COLLECTION', ox + M, 236 * S, MONO(600, 13), C.green, { spacing: '0.2em', alpha: seg(u, 0.02, 0.32) });
-  reveal('Six skills.', ox + M, 362 * S, 92, D(700, 92), snap(seg(u, 0.0, 0.4)), C.ink, { spacing: '-0.035em' });
-  reveal('One garden.', ox + M, 456 * S, 92, D(700, 92), snap(seg(u, 0.12, 0.52)), C.ink, { spacing: '-0.035em' });
-  const lines = wrap('Six production-ready agent skills. Install once, then let your agent pick the right one.', 610 * S, D(400, 22));
+  T('全部技能', ox + M, 236 * S, MONO(600, 13), C.green, { spacing: '0.1em', alpha: seg(u, 0.02, 0.32) });
+  reveal('六种技能。', ox + M, 362 * S, 92, D(700, 92), snap(seg(u, 0.0, 0.4)), C.ink, { spacing: '0em' });
+  reveal('一座花园。', ox + M, 456 * S, 92, D(700, 92), snap(seg(u, 0.12, 0.52)), C.ink, { spacing: '0em' });
+  const lines = wrap('六个技能，一座花园。\n安装一次，然后让智能体自己挑选。', 520 * S, D(400, 22));
   lines.forEach((l, i) => T(l, ox + M, (524 + i * 30) * S, D(400, 22), C.ink, { alpha: seg(u, 0.3 + i * 0.06, 0.62 + i * 0.06) }));
   T('CLAUDE CODE · CURSOR · CODEX · OPENCODE', ox + M, 640 * S, MONO(400, 9.5), C.grey, { spacing: '0.14em', alpha: seg(u, 0.55, 0.85) });
-  T('MIT LICENSED', ox + M, 664 * S, MONO(400, 9.5), C.grey, { spacing: '0.14em', alpha: seg(u, 0.62, 0.92) });
+  T('MIT 许可', ox + M, 664 * S, MONO(400, 9.5), C.grey, { spacing: '0.14em', alpha: seg(u, 0.62, 0.92) });
 
   const gx = ox + W * 0.445, gy = 236 * S, cw = 300 * S, ch = 182 * S, gap = 18 * S;
   SKILLS.forEach((s, i) => {
@@ -786,8 +794,8 @@ function drawSummary(t, ox) {
     rr(x, y, cw, ch, 2 * S); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2 * S; ctx.stroke();
     T(pad2(i + 1), x + 18 * S, y + 30 * S, MONO(600, 10), C.green, { spacing: '0.1em' });
     glyph(i, x + cw - 46 * S, y + 16 * S, 26 * S);
-    const tl = wrap(s.title.join(' '), cw - 36 * S, D(600, 20), '-0.02em');
-    tl.forEach((l, li) => T(l, x + 18 * S, y + (74 + li * 24) * S, D(600, 20), C.ink, { spacing: '-0.02em' }));
+    const tl = wrap(s.title.join(''), cw - 36 * S, D(600, 20), '0em');
+    tl.forEach((l, li) => T(l, x + 18 * S, y + (74 + li * 24) * S, D(600, 20), C.ink, { spacing: '0em' }));
     T(s.cat, x + 18 * S, y + (112 + (tl.length - 1) * 24) * S, MONO(400, 7.5), C.grey, { spacing: '0.12em' });
     T(s.id, x + 18 * S, y + ch - 16 * S, MONO(400, 9), C.grey);
     if (t - (44 + i * 0.25) < 0.5) {
@@ -800,9 +808,9 @@ function drawSummary(t, ox) {
   const bk = seg(u, 1.0, 1.3);
   ctx.save(); ctx.globalAlpha *= bk;
   rule(ox + M, 752 * S, ox + W - M, 752 * S, 'rgba(20,21,15,0.16)', 1);
-  T('INSTALL', ox + M, 792 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
+  T('安装', ox + M, 792 * S, MONO(600, 10), C.green, { spacing: '0.16em' });
   T('npx skills add ConardLi/garden-skills', ox + M + 96 * S, 792 * S, MONO(400, 14), C.ink);
-  T('ONE COMMAND · SIX SKILLS · ANY AGENT', ox + W - M, 792 * S, MONO(400, 9.5), C.grey, { align: 'right', spacing: '0.12em' });
+  T('一行命令 · 六个技能 · 任意智能体', ox + W - M, 792 * S, MONO(400, 9.5), C.grey, { align: 'right', spacing: '0.12em' });
   ctx.restore();
 }
 
@@ -836,8 +844,8 @@ function drawOutro(t, ox) {
     ctx.fillStyle = C.green; ctx.fill();
   }
 
-  T('Six production-ready agent skills.', ox + M, 684 * S, D(400, 27), C.ink, { alpha: seg(u, 1.2, 1.65) });
-  T('For Claude Code, Cursor and Codex.', ox + M, 718 * S, D(400, 27), C.grey, { alpha: seg(u, 1.35, 1.8) });
+  T('六个生产级智能体技能。', ox + M, 684 * S, D(400, 27), C.ink, { alpha: seg(u, 1.2, 1.65) });
+  T('适用于 Claude Code、Cursor 与 Codex。', ox + M, 718 * S, D(400, 27), C.grey, { alpha: seg(u, 1.35, 1.8) });
 
   const pk = spring(t - 53.0, { freq: 2.8, damp: 0.86 });
   if (pk > 0.01) {
@@ -854,7 +862,7 @@ function drawOutro(t, ox) {
   // vertical caption on the right margin
   ctx.save();
   ctx.translate(ox + W - M + 16 * S, 540 * S); ctx.rotate(-Math.PI / 2);
-  T('SIX SKILLS · ONE GARDEN', 0, 0, MONO(600, 10), C.green, { align: 'center', spacing: '0.24em', alpha: seg(u, 2.4, 2.9) });
+  T('六种技能 · 一座花园', 0, 0, MONO(600, 10), C.green, { align: 'center', spacing: '0.18em', alpha: seg(u, 2.4, 2.9) });
   ctx.restore();
 
   // flower growing from the vine
@@ -950,6 +958,14 @@ window.render = t => {
   ctx.restore();
 };
 
+const cjk = '六种技能一座花园把动态写进代码文章变成演讲设计感不是默认图像也要艺术指导任何来源都能好好排版答案来自你的文档为智能体准备的一组技能一览全部安装一行命令个任意适用于生产级打造一次让自己挑选';
+await Promise.all([
+  document.fonts.load(`700 ${Math.round(84 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`400 ${Math.round(23 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`500 ${Math.round(12 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`600 ${Math.round(12 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`600 ${Math.round(38 * S)}px "Noto Serif SC"`, cjk),
+]);
 await loadFonts([D(700, 84), D(400, 23), MONO(600, 12), MONO(400, 12), SERIF(600, 38)]);
 window.render(0);
 window.READY = true;
