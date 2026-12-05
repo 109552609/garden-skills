@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Claude Projects — 一分钟说明</title>
+<style>
+  @font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-style: normal; font-display: block; }
+  @font-face { font-family: "Noto Sans SC"; src: url(fonts/noto-sans-sc-subset.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  html, body { margin: 0; background: #F2F0E9; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module" src="./preview.js"></script>
+<script type="module">
+import { DUR, PANELS, FPS } from './timeline.js';
+import { TAU, seg, lerp, clamp, ease, snap, glide, spring, pulse, stageSize, setupCanvas, loadFonts, hash } from './motion.js';
+
+const { W, H } = stageSize();
+const ctx = setupCanvas(document.getElementById('c'), W, H);
+const S = Math.min(W / 1920, H / 1080);
+const M = Math.round(64 * S);
+
+const C = {
+  paper: '#F2F0E9',
+  ink: '#14150F',
+  green: '#0E7A4A',
+  clay: '#B85C3C',
+  tint: '#DCE7D8',
+  white: '#FFFFFF',
+  grey: '#8A887C',
+  dark: '#0F1110',
+  hair: 'rgba(20,21,15,0.16)',
+  hair2: 'rgba(20,21,15,0.30)',
+  soft: 'rgba(20,21,15,0.05)',
+};
+
+const D = (w, px) => `${w} ${Math.round(px * S)}px "Instrument Sans", "Noto Sans SC", "Helvetica Neue", sans-serif`;
+const MONO = (w, px) => `${w} ${Math.round(px * S)}px "JetBrains Mono", "Noto Sans SC", monospace`;
+
+// ── primitives ─────────────────────────────────────────────────────────────
+function T(str, x, y, font, color, o = {}) {
+  ctx.save();
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = o.align || 'left';
+  ctx.textBaseline = o.baseline || 'alphabetic';
+  ctx.letterSpacing = o.spacing || '0px';
+  if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+function measure(str, font, spacing = '0px') {
+  ctx.save(); ctx.font = font; ctx.letterSpacing = spacing;
+  const w = ctx.measureText(str).width; ctx.restore(); return w;
+}
+function wrap(str, maxW, font, spacing = '0px') {
+  ctx.save(); ctx.font = font; ctx.letterSpacing = spacing;
+  const lines = [];
+  for (const para of str.split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      const test = cur + ch;
+      if (cur && ctx.measureText(test).width > maxW) {
+        if ('，。、；：？！）」』%'.includes(ch)) { lines.push(cur + ch); cur = ''; }
+        else { lines.push(cur); cur = ch; }
+      } else cur = test;
+    }
+    if (cur) lines.push(cur);
+  }
+  ctx.restore(); return lines;
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, Math.max(w, 0.01), Math.max(h, 0.01), r); }
+function rule(x1, y1, x2, y2, color = C.hair, lw = 1) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw * S;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+}
+function reveal(str, x, baseline, px, font, k, color, o = {}) {
+  if (k <= 0.002) return;
+  const size = px * S;
+  const w = measure(str, font, o.spacing);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 6 * S, baseline - size * 0.98, w + 12 * S, size * 1.26 * k);
+  ctx.clip();
+  T(str, x, baseline, font, color, o);
+  ctx.restore();
+}
+function pad2(n) { return String(n).padStart(2, '0'); }
+function timecode(t) {
+  const tt = Math.max(0, t);
+  const hh = Math.floor(tt / 3600), mm = Math.floor(tt / 60) % 60, ss = Math.floor(tt) % 60;
+  const ff = Math.floor((tt * FPS + 1e-6)) % FPS;
+  return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}:${pad2(ff)}`;
+}
+function chapterAt(t) {
+  let i = 0;
+  for (let k = 0; k < PANELS.length; k++) if (t >= PANELS[k].t) i = k;
+  return { i, p: PANELS[i] };
+}
+
+// ── chrome ─────────────────────────────────────────────────────────────────
+function chrome(t, dark = false) {
+  const ink = dark ? 'rgba(242,240,233,0.86)' : C.ink;
+  const dim = dark ? 'rgba(242,240,233,0.42)' : C.grey;
+  const line = dark ? 'rgba(242,240,233,0.18)' : C.hair;
+  T(timecode(t), M, 56 * S, MONO(600, 13), dark ? '#7FD3A8' : C.green, { spacing: '0.04em' });
+  rule(M, 78 * S, W - M, 78 * S, line, 1);
+  const ch = chapterAt(t);
+  T(`${pad2(ch.i + 1)} / 10 · ${ch.p.label}`, W - M, 56 * S, MONO(400, 11), dim, { align: 'right', spacing: '0.16em' });
+
+  const y = 1004 * S, x0 = M, x1 = W - M;
+  rule(x0, y, x1, y, line, 1);
+  const px = lerp(x0, x1, clamp(t / DUR));
+  ctx.save(); ctx.fillStyle = C.green;
+  ctx.fillRect(x0, y - 1 * S, px - x0, 2 * S);
+  ctx.fillRect(px - 1 * S, y - 18 * S, 2 * S, 34 * S);
+  ctx.beginPath(); ctx.moveTo(px - 5 * S, y - 18 * S); ctx.lineTo(px + 5 * S, y - 18 * S); ctx.lineTo(px, y - 11 * S); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  for (let i = 0; i <= 10; i++) {
+    const x = lerp(x0, x1, i / 10);
+    rule(x, y - 4 * S, x, y + 4 * S, line, 1);
+    if (i < 10) T(pad2(i), x + 5 * S, y + 19 * S, MONO(400, 8), dim, { spacing: '0.08em' });
+  }
+
+  T('CLAUDE CODE · PROJECTS', M, 1056 * S, MONO(400, 9), dim, { spacing: '0.14em' });
+  T('60.000 S · 30 FPS · 1920 × 1080', W - M, 1056 * S, MONO(400, 9), dim, { align: 'right', spacing: '0.1em' });
+}
+
+// ── shared pieces ──────────────────────────────────────────────────────────
+const STATUS = {
+  work:   { dot: C.green, label: '工作中' },
+  wait:   { dot: C.clay,  label: '等待你' },
+  review: { dot: C.green, label: '可审查', hollow: true },
+  done:   { dot: C.grey,  label: '已完成' },
+  idle:   { dot: C.grey,  label: '空闲', hollow: true },
+};
+
+function statusDot(x, y, r, kind, t) {
+  const s = STATUS[kind];
+  ctx.save();
+  if (kind === 'work') {
+    const pl = 0.5 + 0.5 * Math.sin(TAU * (t / 1.2));
+    ctx.globalAlpha = 0.18 * (0.4 + 0.6 * pl);
+    ctx.fillStyle = C.green; ctx.beginPath(); ctx.arc(x, y, r * 2.5, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = s.dot;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+  if (s.hollow) { ctx.strokeStyle = s.dot; ctx.lineWidth = 1.4 * S; ctx.stroke(); }
+  else ctx.fill();
+  ctx.restore();
+}
+
+function statusChip(x, y, kind, t) {
+  const s = STATUS[kind];
+  statusDot(x + 4 * S, y + 5 * S, 3.2 * S, kind, t);
+  T(s.label, x + 13 * S, y + 9 * S, MONO(400, 9.5), kind === 'wait' ? C.clay : (kind === 'done' || kind === 'idle' ? C.grey : C.green), { spacing: '0.06em' });
+  return 13 * S + measure(s.label, MONO(400, 9.5), '0.06em');
+}
+
+function threadCard(x, y, w, h, o) {
+  const k = o.k == null ? 1 : o.k;
+  if (k <= 0.004) return;
+  ctx.save();
+  ctx.globalAlpha *= k;
+  ctx.translate(0, (1 - k) * 14 * S);
+  ctx.fillStyle = C.white; rr(x, y, w, h, 3 * S); ctx.fill();
+  ctx.strokeStyle = o.hot ? C.green : C.hair2; ctx.lineWidth = (o.hot ? 1.6 : 1) * S;
+  rr(x + 0.5 * S, y + 0.5 * S, w - 1 * S, h - 1 * S, 3 * S); ctx.stroke();
+  T(o.title, x + 18 * S, y + 30 * S, D(600, 15), C.ink, { spacing: '0.01em' });
+  if (o.sub) T(o.sub, x + 18 * S, y + 52 * S, MONO(400, 10.5), C.grey, { spacing: '0.03em' });
+  statusChip(x + w - 18 * S - (o.kind === 'review' ? 54 * S : 48 * S), y + 20 * S, o.kind, o.t || 0);
+  if (o.foot) {
+    rule(x + 18 * S, y + h - 26 * S, x + w - 18 * S, y + h - 26 * S, C.hair, 1);
+    T(o.foot, x + 18 * S, y + h - 10 * S, MONO(400, 8.5), C.grey, { spacing: '0.03em' });
+  }
+  if (o.prog != null) {
+    const py = y + h - 18 * S, tw2 = w - 36 * S;
+    ctx.fillStyle = 'rgba(20,21,15,0.08)'; ctx.fillRect(x + 18 * S, py, tw2, 2.5 * S);
+    ctx.fillStyle = o.kind === 'wait' ? C.clay : C.green;
+    ctx.fillRect(x + 18 * S, py, tw2 * o.prog, 2.5 * S);
+  }
+  ctx.restore();
+}
+
+function coordCard(x, y, w, h, k, t) {
+  if (k <= 0.004) return;
+  ctx.save();
+  ctx.globalAlpha *= k;
+  ctx.translate(0, (1 - k) * 14 * S);
+  ctx.fillStyle = C.ink; rr(x, y, w, h, 4 * S); ctx.fill();
+  T('PROJECT CONVERSATION', x + 20 * S, y + 26 * S, MONO(400, 8.5), 'rgba(242,240,233,0.5)', { spacing: '0.14em' });
+  T('项目对话', x + 20 * S, y + 58 * S, D(600, 20), C.paper);
+  T('Claude 在这里接收工作、', x + 20 * S, y + 84 * S, D(400, 11.5), 'rgba(242,240,233,0.72)');
+  T('决定谁去做、跟踪每个线程。', x + 20 * S, y + 102 * S, D(400, 11.5), 'rgba(242,240,233,0.72)');
+  const pl = 0.5 + 0.5 * Math.sin(TAU * (t / 1.2));
+  ctx.fillStyle = C.green; ctx.globalAlpha *= 1;
+  ctx.beginPath(); ctx.arc(x + w - 26 * S, y + 30 * S, (4 + pl) * S, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+function connector(x1, y1, x2, y2, k, t, color = C.green) {
+  if (k <= 0.004) return;
+  const mx = lerp(x1, x2, 0.55);
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2 * S;
+  ctx.globalAlpha *= 0.55;
+  ctx.setLineDash([5 * S, 5 * S]);
+  ctx.lineDashOffset = -((t * 26) % (10 * S));
+  const ex = lerp(x1, x2, k), ey = lerp(y1, y2, k);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.bezierCurveTo(mx, y1, mx, ey, ex, ey);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (k > 0.9) {
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x2, y2, 2.4 * S, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function checkMark(x, y, r, k, color = C.green) {
+  if (k <= 0.01) return;
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = 1.8 * S; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.55, y + r * 0.02);
+  ctx.lineTo(x - r * 0.08, y + r * 0.48);
+  ctx.lineTo(x + r * 0.6 * k, y - r * 0.5 * k);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function tickTriangle(x, y, dir = 1) {
+  ctx.save(); ctx.fillStyle = C.green;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - 7 * S * dir, y - 6 * S);
+  ctx.lineTo(x - 7 * S * dir, y + 6 * S);
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function scanBand(x, y, w, h, t, period = 3.2, vertical = false) {
+  const k = ((t % period) / period);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const span = (vertical ? h : w) + 160 * S;
+  const p = (vertical ? y : x) - 80 * S + span * k;
+  const g = vertical
+    ? ctx.createLinearGradient(0, p - 80 * S, 0, p + 80 * S)
+    : ctx.createLinearGradient(p - 80 * S, 0, p + 80 * S, 0);
+  g.addColorStop(0, 'rgba(14,122,74,0)');
+  g.addColorStop(0.5, 'rgba(14,122,74,0.05)');
+  g.addColorStop(1, 'rgba(14,122,74,0)');
+  ctx.fillStyle = g;
+  if (vertical) ctx.fillRect(x, p - 80 * S, w, 160 * S); else ctx.fillRect(p - 80 * S, y, 160 * S, h);
+  ctx.restore();
+}
+
+function kicker(str, u, n) {
+  const k = snap(seg(u, 0.05, 0.25));
+  T(str, M, 150 * S, MONO(400, 10), C.green, { spacing: '0.18em', alpha: k });
+}
+function headline(lines, u, startY = 300, size = 62) {
+  lines.forEach((ln, i) => {
+    const k = seg(u, 0.12 + i * 0.13, 0.46 + i * 0.13);
+    reveal(ln, M, startY + i * size * 1.16 * S, size, D(600, size), k, C.ink, { spacing: '0.01em' });
+  });
+}
+function subline(str, u, y = 470, size = 22, color = C.ink) {
+  const lines = wrap(str, 700 * S, D(400, size), '0.01em');
+  lines.forEach((ln, i) => {
+    const k = seg(u, 0.5 + i * 0.08, 0.82 + i * 0.08);
+    reveal(ln, M, y + i * size * 1.55 * S, size, D(400, size), k, color);
+  });
+}
+
+// ── 01 · slate ────────────────────────────────────────────────────────────
+function drawSlate(t) {
+  ctx.fillStyle = C.dark; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.06; ctx.fillStyle = C.paper;
+  for (let i = 0; i < 24; i++) ctx.fillRect(M + i * 74 * S, 96 * S, 1 * S, H - 190 * S);
+  ctx.restore();
+
+  T('CLAUDE CODE · PROJECTS', M, 150 * S, MONO(400, 10), '#7FD3A8', { spacing: '0.18em' });
+  reveal('一个对话，', M, 400 * S, 92, D(600, 92), seg(t, 0.15, 0.55), C.paper, { spacing: '0.01em' });
+  reveal('一队线程。', M, 512 * S, 92, D(600, 92), seg(t, 0.3, 0.7), C.paper, { spacing: '0.01em' });
+  reveal('Projects 把一组工作交给 Claude 协调。', M, 596 * S, 22, D(400, 22), seg(t, 0.6, 0.95), 'rgba(242,240,233,0.66)');
+
+  const cx = 1210 * S, cy = 470 * S;
+  const pl = 0.5 + 0.5 * Math.sin(TAU * (t / 1.1));
+  ctx.save();
+  ctx.fillStyle = C.green; ctx.globalAlpha = 0.16 + 0.12 * pl;
+  ctx.beginPath(); ctx.arc(cx, cy, 42 * S, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1; ctx.fillStyle = C.green;
+  ctx.beginPath(); ctx.arc(cx, cy, 7 * S, 0, TAU); ctx.fill();
+  T('coordinator', cx, cy + 62 * S, MONO(400, 9), 'rgba(242,240,233,0.4)', { align: 'center', spacing: '0.1em' });
+  ctx.restore();
+
+  const cards = [
+    { t: 'payments-api', s: 'lint 配置升级', k: 'work' },
+    { t: 'web / mobile / desktop', s: '一个目标，四个仓库', k: 'work' },
+    { t: 'docs-site', s: 'ORM 迁移', k: 'review' },
+    { t: 'support-tickets', s: '找出最常见的集成错误', k: 'done' },
+  ];
+  cards.forEach((c, i) => {
+    const k = snap(seg(t, 0.9 + i * 0.28, 1.25 + i * 0.28));
+    if (k <= 0.004) return;
+    const y = (250 + i * 118) * S, x = 1350 * S, w = 440 * S, h = 96 * S;
+    connector(cx + 46 * S, cy, x, y + h / 2, snap(seg(t, 0.75 + i * 0.28, 1.0 + i * 0.28)), t, 'rgba(127,211,168,0.7)');
+    threadCard(x, y, w, h, { title: c.t, sub: c.s, kind: c.k, k, t, foot: i === 2 ? 'PR #142 · 12 files' : 'own branch · own context' });
+    ctx.save(); ctx.globalAlpha = k;
+    ctx.fillStyle = C.dark; ctx.fillRect(x + 18 * S, y + 68 * S, 0, 0);
+    ctx.restore();
+  });
+
+  const w = ease.inOutCubic(seg(t, 5.4, 5.92));
+  if (w > 0.002) {
+    ctx.fillStyle = C.paper;
+    ctx.fillRect(0, 0, W, 540 * S * w);
+    ctx.fillRect(0, H - 540 * S * w, W, 540 * S * w);
+    ctx.fillStyle = C.green;
+    ctx.fillRect(0, 540 * S * w - 2 * S, W, 2 * S);
+    ctx.fillRect(0, H - 540 * S * w, W, 2 * S);
+  }
+  chrome(t, true);
+}
+
+// ── 02 · what it is ───────────────────────────────────────────────────────
+function drawWhat(u) {
+  kicker('它是什么', u);
+  headline(['项目是一个持续对话，', 'Claude 在里面开线程。'], u, 300, 58);
+  subline('你告诉它要做什么；它开线程，或交给已经在做这件事的线程。', u, 512, 21);
+
+  scanBand(900 * S, 180 * S, 956 * S, 620 * S, u, 3.4);
+  coordCard(900 * S, 372 * S, 290 * S, 150 * S, spring(u - 0.2, { freq: 3.4, damp: 0.86 }), 6 + u);
+
+  const items = [
+    { t: '升级 lint 配置', s: 'payments-api · 1 个 PR', k: 'work' },
+    { t: '迁移到新的 ORM', s: 'docs-site · 等待批准', k: 'wait' },
+    { t: '拆掉旧的重试逻辑', s: 'api-gateway · 可审查', k: 'review' },
+  ];
+  items.forEach((it, i) => {
+    const k = spring(u - 0.55 - i * 0.22, { freq: 3.2, damp: 0.86 });
+    const y = (300 + i * 146) * S, x = 1290 * S, w = 566 * S, h = 118 * S;
+    connector(1190 * S, 447 * S, x, y + h / 2, clamp((u - 0.75 - i * 0.22) / 0.3), 6 + u);
+    threadCard(x, y, w, h, { title: it.t, sub: it.s, kind: it.k, k, t: 6 + u, hot: i === 1, prog: [0.62, 0.18, 1][i] });
+  });
+
+  reveal('云端线程：合上笔记本，它们继续跑。', 900 * S, 790 * S, 13, MONO(400, 13), seg(u, 1.5, 1.9), C.grey, { spacing: '0.02em' });
+}
+
+// ── 03 · when to use ──────────────────────────────────────────────────────
+function drawWhen(u) {
+  kicker('何时用', u);
+  headline(['工作有长期目标，', '才值得建项目。'], u, 300, 58);
+  subline('跨多个仓库的目标、不断来活的领域、比会话更大的迁移。', u, 512, 21);
+
+  const colY = 246 * S;
+  T('适合项目', 900 * S, colY, MONO(600, 11), C.green, { spacing: '0.12em', alpha: seg(u, 0.1, 0.35) });
+  T('更适合别的方式', 1430 * S, colY, MONO(600, 11), C.grey, { spacing: '0.12em', alpha: seg(u, 0.25, 0.5) });
+  rule(900 * S, colY + 16 * S, 1310 * S, colY + 16 * S, C.hair, 1);
+  rule(1430 * S, colY + 16 * S, 1840 * S, colY + 16 * S, C.hair, 1);
+
+  const good = [
+    ['一个目标，跨多个仓库', '每个仓库一个线程，一个 PR'],
+    ['一个不断来活的领域', '错误、堆栈、审查请求随时丢进来'],
+    ['比一个会话更大的迁移', '工作拆成线程，决定留在记忆里'],
+  ];
+  const alt = [
+    ['一次就能做完的任务', '自己开一个云会话更快'],
+    ['每件都要用你的机器', '本地库、模拟器、VPN 后面的 API'],
+    ['纯按时间表跑的活', '单独建一个定时任务'],
+  ];
+  good.forEach((it, i) => {
+    const k = snap(seg(u, 0.3 + i * 0.16, 0.62 + i * 0.16));
+    const y = (330 + i * 132) * S;
+    ctx.save(); ctx.globalAlpha = k;
+    checkMark(918 * S, y + 22 * S, 11 * S, k);
+    T(it[0], 946 * S, y + 14 * S, D(600, 19), C.ink, { spacing: '0.01em' });
+    T(it[1], 946 * S, y + 40 * S, D(400, 13.5), C.grey);
+    ctx.restore();
+    rule(900 * S, y + 66 * S, 1310 * S, y + 66 * S, C.hair, 1);
+  });
+  alt.forEach((it, i) => {
+    const k = snap(seg(u, 0.5 + i * 0.16, 0.8 + i * 0.16));
+    const y = (330 + i * 132) * S;
+    ctx.save(); ctx.globalAlpha = k;
+    rule(1448 * S, y + 20 * S, 1470 * S, y + 20 * S, C.grey, 1.4);
+    T(it[0], 1486 * S, y + 14 * S, D(600, 18), 'rgba(20,21,15,0.72)', { spacing: '0.01em' });
+    T(it[1], 1486 * S, y + 40 * S, D(400, 13), C.grey);
+    ctx.restore();
+    rule(1430 * S, y + 66 * S, 1840 * S, y + 66 * S, C.hair, 1);
+  });
+
+  const kk = seg(u, 1.7, 2.1);
+  ctx.save(); ctx.globalAlpha = kk;
+  T('非代码工作同样可以：合同、工单、文档，传文件而不是仓库。', 900 * S, 790 * S, MONO(400, 12), C.ink, { spacing: '0.01em' });
+  ctx.restore();
+}
+
+// ── 04 · anatomy ──────────────────────────────────────────────────────────
+function drawAnatomy(u) {
+  kicker('结构', u);
+  headline(['一个协调者，', '一队工作者。'], u, 300, 58);
+  subline('Claude 看到的是线程回报的内容，不是它们执行的每一步。', u, 512, 21);
+
+  coordCard(900 * S, 386 * S, 270 * S, 150 * S, spring(u - 0.2, { freq: 3.4, damp: 0.86 }), 12 + u);
+
+  const th = [
+    ['线程 01', '迁移 pagination', 'own context · own branch', 'work'],
+    ['线程 02', '补缓存命中率', 'own context · own branch', 'wait'],
+    ['线程 03', '升级依赖', 'own context · PR #142', 'review'],
+  ];
+  th.forEach((it, i) => {
+    const k = spring(u - 0.5 - i * 0.2, { freq: 3.2, damp: 0.86 });
+    const y = (300 + i * 150) * S, x = 1210 * S, w = 420 * S, h = 118 * S;
+    connector(1174 * S, 461 * S, x, y + h / 2, clamp((u - 0.7 - i * 0.2) / 0.3), 12 + u);
+    threadCard(x, y, w, h, { title: it[0] + ' · ' + it[1], sub: it[2], kind: it[3], k, t: 12 + u, prog: [0.55, 0.2, 1][i] });
+  });
+
+  const ov = spring(u - 1.2, { freq: 3.4, damp: 0.88 });
+  if (ov > 0.004) {
+    ctx.save(); ctx.globalAlpha = ov; ctx.translate((1 - ov) * 18 * S, 0);
+    const x = 1668 * S, y = 300 * S, w = 188 * S, h = 418 * S;
+    ctx.fillStyle = C.paper; rr(x, y, w, h, 3 * S); ctx.fill();
+    ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 3 * S); ctx.stroke();
+    T('OVERVIEW', x + 16 * S, y + 26 * S, MONO(600, 9), C.grey, { spacing: '0.14em' });
+    const rows = [['可审查', 'review'], ['等待你', 'wait'], ['工作中', 'work'], ['已完成', 'done']];
+    rows.forEach((r, i) => {
+      const yy = y + 64 * S + i * 78 * S;
+      statusDot(x + 20 * S, yy, 3.4 * S, r[1], 12 + u);
+      T(r[0], x + 32 * S, yy + 4 * S, D(400, 12.5), C.ink);
+      T(String(4 - i), x + w - 18 * S, yy + 4 * S, MONO(400, 10), C.grey, { align: 'right' });
+      rule(x + 16 * S, yy + 26 * S, x + w - 16 * S, yy + 26 * S, C.hair, 1);
+    });
+    ctx.restore();
+  }
+
+  reveal('线程 = 云端会话 · 自己的分支 · 完成后回报对话', 900 * S, 790 * S, 12, MONO(400, 12), seg(u, 1.5, 1.9), C.grey, { spacing: '0.02em' });
+}
+
+// ── 05 · create ───────────────────────────────────────────────────────────
+function drawCreate(u) {
+  kicker('创建', u);
+  headline(['建项目，', '只要一个对话框。'], u, 300, 58);
+  subline('命名、一行目标、要用的仓库；coordinator 开关保持打开。', u, 512, 21);
+
+  const k = spring(u - 0.35, { freq: 3.0, damp: 0.88 });
+  if (k <= 0.004) return;
+  const x = 900 * S, y = 190 * S, w = 900 * S, h = 520 * S;
+  ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 20 * S);
+  ctx.fillStyle = C.white; rr(x, y, w, h, 5 * S); ctx.fill();
+  ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 5 * S); ctx.stroke();
+
+  T('New project', x + 28 * S, y + 42 * S, D(600, 19), C.ink);
+  T('×', x + w - 28 * S, y + 42 * S, D(400, 18), C.grey, { align: 'right' });
+
+  const fld = (label, val, yy, typed) => {
+    T(label, x + 28 * S, yy, MONO(400, 9), C.grey, { spacing: '0.12em' });
+    ctx.strokeStyle = C.hair; ctx.lineWidth = 1 * S;
+    rr(x + 28 * S, yy + 12 * S, w - 56 * S, 44 * S, 3 * S); ctx.stroke();
+    const shown = typed == null ? val : val.slice(0, Math.max(0, Math.floor((u - typed) * 26)));
+    T(shown, x + 42 * S, yy + 40 * S, D(400, 14), C.ink);
+    if (typed != null && Math.floor(u * 4) % 2 === 0) {
+      const cw = measure(shown, D(400, 14));
+      ctx.fillStyle = C.green; ctx.fillRect(x + 44 * S + cw, yy + 26 * S, 6 * S, 16 * S);
+    }
+  };
+  fld('NAME', 'payments-latency', y + 90 * S, 0.6);
+  fld('WHAT DO YOU WANT TO WORK ON?', '把 p95 延迟压在 200 ms 以内', y + 176 * S, 1.1);
+
+  T('CONTEXT', x + 28 * S, y + 274 * S, MONO(400, 9), C.grey, { spacing: '0.12em' });
+  const chips = ['payments-api', 'shared-lib', '+ 添加仓库'];
+  let cxp = x + 28 * S;
+  chips.forEach((c, i) => {
+    const kk = snap(seg(u, 1.5 + i * 0.12, 1.75 + i * 0.12));
+    if (kk <= 0.01) return;
+    const f = MONO(400, 10.5);
+    const cw = measure(c, f, '0.02em') + 26 * S;
+    ctx.save(); ctx.globalAlpha = kk;
+    ctx.strokeStyle = i === 2 ? C.green : C.hair2; ctx.lineWidth = 1 * S;
+    rr(cxp, y + 286 * S, cw, 32 * S, 16 * S); ctx.stroke();
+    T(c, cxp + 13 * S, y + 306 * S, f, i === 2 ? C.green : C.ink, { spacing: '0.02em' });
+    ctx.restore();
+    cxp += cw + 10 * S;
+  });
+
+  const tk = snap(seg(u, 1.45, 1.7));
+  ctx.save(); ctx.globalAlpha = tk;
+  T('Project coordinator', x + 28 * S, y + 360 * S, D(600, 14), C.ink);
+  T('关闭它，创建的是没有线程的经典项目', x + 28 * S, y + 380 * S, D(400, 12), C.grey);
+  const tx = x + w - 96 * S, ty = y + 344 * S;
+  ctx.fillStyle = C.green; rr(tx, ty, 52 * S, 28 * S, 14 * S); ctx.fill();
+  ctx.fillStyle = C.white; ctx.beginPath(); ctx.arc(tx + 38 * S, ty + 14 * S, 10 * S, 0, TAU); ctx.fill();
+  T('ON', tx - 14 * S, ty + 19 * S, MONO(600, 9), C.green, { align: 'right', spacing: '0.1em' });
+  ctx.restore();
+
+  const bk = snap(seg(u, 1.7, 1.95));
+  ctx.save(); ctx.globalAlpha = bk;
+  ctx.fillStyle = C.ink; rr(x + 28 * S, y + 424 * S, 210 * S, 48 * S, 4 * S); ctx.fill();
+  T('Create project', x + 48 * S, y + 454 * S, D(600, 14), C.paper);
+  ctx.restore();
+  ctx.restore();
+
+  reveal('已在跑一个会话？Pro / Max / Ultra：侧边栏 → Continue in project。', 900 * S, 772 * S, 12, MONO(400, 12), seg(u, 2.4, 2.8), C.grey, { spacing: '0.02em' });
+}
+
+// ── 06 · what a thread starts with ────────────────────────────────────────
+function drawThreadStart(u) {
+  kicker('开局', u);
+  headline(['每个线程，', '开局自带上下文。'], u, 300, 58);
+  subline('工作方式写一次，所有线程都按它来——不用每个任务重复交代。', u, 512, 21);
+
+  const k = spring(u - 0.35, { freq: 3.0, damp: 0.88 });
+  if (k <= 0.004) return;
+  const x = 900 * S, y = 176 * S, w = 940 * S, h = 566 * S;
+  ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 18 * S);
+  ctx.fillStyle = C.white; rr(x, y, w, h, 4 * S); ctx.fill();
+  ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 4 * S); ctx.stroke();
+
+  T('THREAD · START', x + 30 * S, y + 34 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  rule(x + 30 * S, y + 50 * S, x + w - 30 * S, y + 50 * S, C.hair, 1);
+
+  const yes = [
+    ['仓库 + 每个仓库的 CLAUDE.md', '启动时就克隆、就加载'],
+    ['项目说明', '每个线程开头的简报'],
+    ['项目记忆', '需求、决定、踩过的坑'],
+    ['连接器', '你 claude.ai 账户上的那些'],
+    ['云环境', '域名、变量、密钥、预装工具'],
+  ];
+  const no = [
+    ['.mcp.json 的 MCP 服务器', '改用账户上的连接器'],
+    ['hooks', '不运行'],
+    ['权限规则与 env', '不生效，用自动模式'],
+    ['本机 Claude Code 设置', '不继承'],
+  ];
+
+  T('开局带上', x + 30 * S, y + 92 * S, MONO(600, 11), C.green, { spacing: '0.12em' });
+  T('不会带上', x + 520 * S, y + 92 * S, MONO(600, 11), C.clay, { spacing: '0.12em' });
+
+  yes.forEach((it, i) => {
+    const kk = snap(seg(u, 0.6 + i * 0.12, 0.85 + i * 0.12));
+    const yy = y + 132 * S + i * 74 * S;
+    ctx.save(); ctx.globalAlpha = kk;
+    checkMark(x + 38 * S, yy, 10 * S, kk);
+    T(it[0], x + 62 * S, yy - 2 * S, D(600, 17), C.ink, { spacing: '0.01em' });
+    T(it[1], x + 62 * S, yy + 22 * S, D(400, 13.5), C.grey);
+    ctx.restore();
+    rule(x + 30 * S, yy + 40 * S, x + 470 * S, yy + 40 * S, C.hair, 1);
+  });
+
+  no.forEach((it, i) => {
+    const kk = snap(seg(u, 0.9 + i * 0.14, 1.15 + i * 0.14));
+    const yy = y + 132 * S + i * 74 * S;
+    ctx.save(); ctx.globalAlpha = kk;
+    ctx.strokeStyle = C.clay; ctx.lineWidth = 1.4 * S; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x + 514 * S, yy - 7 * S); ctx.lineTo(x + 528 * S, yy + 7 * S);
+    ctx.moveTo(x + 528 * S, yy - 7 * S); ctx.lineTo(x + 514 * S, yy + 7 * S); ctx.stroke();
+    T(it[0], x + 548 * S, yy - 2 * S, D(600, 16), 'rgba(20,21,15,0.78)', { spacing: '0.01em' });
+    T(it[1], x + 548 * S, yy + 22 * S, D(400, 13), C.grey);
+    ctx.restore();
+    rule(x + 520 * S, yy + 40 * S, x + w - 30 * S, yy + 40 * S, C.hair, 1);
+  });
+
+  T('线程在自己的分支上工作；需要时开 PR，完成后把结果报回对话。', x + 30 * S, y + h - 26 * S, MONO(400, 11), C.grey, { spacing: '0.02em' });
+  ctx.restore();
+}
+
+// ── 07 · a day in the project ─────────────────────────────────────────────
+function drawDay(u) {
+  kicker('一天', u);
+  headline(['发出去，', '回来收。'], u, 300, 58);
+  subline('等待你的线程会一直等，直到你在线程里回答——在对话里说“继续”不算。', u, 512, 21);
+
+  scanBand(900 * S, 196 * S, 940 * S, 556 * S, u + 0.8, 3.6);
+  const k = spring(u - 0.3, { freq: 3.0, damp: 0.88 });
+  if (k <= 0.004) return;
+  const x = 900 * S, y = 196 * S, w = 940 * S, h = 556 * S;
+  ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 18 * S);
+  ctx.fillStyle = C.white; rr(x, y, w, h, 4 * S); ctx.fill();
+  ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 4 * S); ctx.stroke();
+
+  T('OVERVIEW', x + 28 * S, y + 34 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  T('示例 · 4 个线程', x + w - 28 * S, y + 34 * S, MONO(400, 9), C.grey, { align: 'right', spacing: '0.1em' });
+
+  const groups = [
+    ['准备审查', 'review', [['payments-api · 升级 lint 配置', 'PR #142 · 12 files']]],
+    ['等待你', 'wait', [['docs-site · 迁移到新的 ORM', '需要你批准一次工具调用']]],
+    ['工作中', 'work', [['api-gateway · 补缓存命中率', '正在跑测试'], ['web · 拆掉旧的重试逻辑', '正在改 3 个文件']]],
+    ['已完成', 'done', [['shared-lib · 依赖升级', 'PR #138 已合并']]],
+  ];
+  let gy = y + 62 * S;
+  groups.forEach((g, gi) => {
+    const gk = snap(seg(u, 0.55 + gi * 0.2, 0.8 + gi * 0.2));
+    ctx.save(); ctx.globalAlpha = gk;
+    statusDot(x + 34 * S, gy + 12 * S, 3.6 * S, g[1], 36 + u);
+    T(g[0], x + 50 * S, gy + 17 * S, MONO(600, 10.5), g[1] === 'wait' ? C.clay : C.green, { spacing: '0.1em' });
+    T(String(g[2].length), x + w - 28 * S, gy + 17 * S, MONO(400, 9.5), C.grey, { align: 'right' });
+    rule(x + 28 * S, gy + 30 * S, x + w - 28 * S, gy + 30 * S, C.hair, 1);
+    g[2].forEach((row, ri) => {
+      const ry = gy + 52 * S + ri * 34 * S;
+      T(row[0], x + 50 * S, ry, D(400, 14.5), C.ink, { spacing: '0.01em' });
+      T(row[1], x + 50 * S + 420 * S, ry, MONO(400, 10), C.grey, { spacing: '0.02em' });
+      if (g[1] === 'wait' && ri === 0) {
+        T('→', x + w - 34 * S, ry, D(400, 13), C.clay, { align: 'right' });
+      }
+    });
+    gy += (30 + g[2].length * 34 + 26) * S;
+    ctx.restore();
+  });
+  T('点击一行打开线程；权限提示在线程里回答。', x + 28 * S, y + h - 22 * S, MONO(400, 11), C.grey, { spacing: '0.02em' });
+  ctx.restore();
+}
+
+// ── 08 · context ──────────────────────────────────────────────────────────
+function drawContext(u) {
+  kicker('上下文', u);
+  headline(['写一次，', '每个线程都带着。'], u, 300, 58);
+  subline('说明管规则，记忆管决定，仓库管代码——三样都只设一次。', u, 512, 21);
+
+  const card = (x, y, w, h, label, k) => {
+    ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 14 * S);
+    ctx.fillStyle = C.white; rr(x, y, w, h, 3 * S); ctx.fill();
+    ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 3 * S); ctx.stroke();
+    T(label, x + 20 * S, y + 26 * S, MONO(600, 8.5), C.green, { spacing: '0.14em' });
+    ctx.restore();
+  };
+
+  card(900 * S, 190 * S, 600 * S, 250 * S, 'PROJECT INSTRUCTIONS', spring(u - 0.25, { freq: 3.2, damp: 0.88 }));
+  const inK = spring(u - 0.35, { freq: 3.2, damp: 0.88 });
+  if (inK > 0.004) {
+    ctx.save(); ctx.globalAlpha = inK;
+    T('项目说明', 920 * S, 244 * S, D(600, 20), C.ink);
+    T('每个线程开头的简报，最多 16,000 字符', 920 * S, 270 * S, D(400, 13), C.grey);
+    const lines = ['从 main 开分支，一个线程一个草稿 PR', '宣布完成前跑 make test 和 make lint', '缺东西就说缺什么，不要猜、不要 mock'];
+    lines.forEach((ln, i) => {
+      T('— ' + ln, 920 * S, 308 * S + i * 26 * S, D(400, 13.5), C.ink);
+    });
+    ctx.restore();
+  }
+
+  card(1520 * S, 190 * S, 320 * S, 250 * S, 'PROJECT MEMORY', spring(u - 0.45, { freq: 3.2, damp: 0.88 }));
+  const memK = spring(u - 0.55, { freq: 3.2, damp: 0.88 });
+  if (memK > 0.004) {
+    ctx.save(); ctx.globalAlpha = memK;
+    T('MEMORY.md', 1540 * S, 244 * S, MONO(600, 15), C.ink);
+    T('Claude 自己写的要求、决定、坑', 1540 * S, 268 * S, D(400, 12), C.grey);
+    ['requirements.md', 'decisions.md', 'pitfalls.md'].forEach((f, i) => {
+      T(f, 1540 * S, 300 * S + i * 26 * S, MONO(400, 10), C.ink, { spacing: '0.02em' });
+      rule(1540 * S, 306 * S + i * 26 * S, 1810 * S, 306 * S + i * 26 * S, C.hair, 1);
+    });
+    ctx.restore();
+  }
+
+  card(900 * S, 470 * S, 420 * S, 246 * S, 'REPOS & FILES', spring(u - 0.7, { freq: 3.2, damp: 0.88 }));
+  const repK = spring(u - 0.8, { freq: 3.2, damp: 0.88 });
+  if (repK > 0.004) {
+    ctx.save(); ctx.globalAlpha = repK;
+    T('每线程克隆一份', 920 * S, 520 * S, D(600, 17), C.ink);
+    T('仓库 + 文件夹 + Google Drive', 920 * S, 548 * S, D(400, 13), C.grey);
+    T('最多 1,000 文件 · 单文件 480 MB · 合计 2 GB', 920 * S, 596 * S, MONO(400, 9), C.grey, { spacing: '0.02em' });
+    T('文件夹最多 10 个', 920 * S, 618 * S, MONO(400, 9), C.grey, { spacing: '0.02em' });
+    T('上传的文件放在项目的 Context 标签页。', 920 * S, 664 * S, D(400, 12.5), C.ink);
+    ctx.restore();
+  }
+
+  card(1340 * S, 470 * S, 500 * S, 246 * S, 'ENVIRONMENT', spring(u - 0.9, { freq: 3.2, damp: 0.88 }));
+  const envK = spring(u - 1.0, { freq: 3.2, damp: 0.88 });
+  if (envK > 0.004) {
+    ctx.save(); ctx.globalAlpha = envK;
+    T('云环境决定四件事', 1360 * S, 520 * S, D(600, 17), C.ink);
+    T('能访问哪些域名 · 有哪些变量 · 哪些网络密钥 · 装什么工具', 1360 * S, 548 * S, D(400, 13), C.grey);
+    T('默认环境已能访问常见包注册表。', 1360 * S, 592 * S, D(400, 13), C.ink);
+    T('在 Project settings 里改环境；更改只对新线程生效。', 1360 * S, 640 * S, D(400, 12.5), C.ink);
+    ctx.restore();
+  }
+
+  reveal('仓库里的 CLAUDE.md 管仓库规则，项目记忆管项目本身——两者不重复。', 900 * S, 786 * S, 12.5, MONO(400, 12.5), seg(u, 1.6, 2.0), C.grey, { spacing: '0.01em' });
+}
+
+// ── 09 · limits ───────────────────────────────────────────────────────────
+function drawLimits(u) {
+  kicker('边界', u);
+  headline(['边界，', '最好提前知道。'], u, 300, 58);
+  subline('这些限制决定了项目适合做什么、不适合做什么。', u, 512, 21);
+
+  const items = [
+    ['01', '代码只在 github.com', '不支持 GitHub Enterprise Server、GitLab、Bitbucket'],
+    ['02', '三个入口没有它', '终端 CLI、VS Code、JetBrains 里都没有 Projects'],
+    ['03', '一个人，一个项目', '项目不能共享；线程也不能搬到别的项目'],
+    ['04', '并行就有成本', '线程、对话、监视 PR 都在消耗你的套餐用量'],
+  ];
+  items.forEach((it, i) => {
+    const k = snap(seg(u, 0.3 + i * 0.16, 0.6 + i * 0.16));
+    const cx = i % 2 ? 1400 * S : 900 * S;
+    const cy = i < 2 ? 262 * S : 500 * S;
+    const w = 440 * S, h = 190 * S;
+    ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 12 * S);
+    ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(cx, cy, w, h, 3 * S); ctx.stroke();
+    ctx.save(); ctx.globalAlpha *= 0.5; T(it[0], cx + w - 24 * S, cy + 152 * S, D(600, 92), 'rgba(20,21,15,0.06)', { align: 'right', spacing: '0.02em' }); ctx.restore();
+    T(it[0], cx + 24 * S, cy + 40 * S, MONO(600, 11), C.green, { spacing: '0.12em' });
+    T(it[1], cx + 24 * S, cy + 92 * S, D(600, 22), C.ink, { spacing: '0.01em' });
+    wrap(it[2], (w - 48 * S), D(400, 13.5)).forEach((ln, li) => {
+      T(ln, cx + 24 * S, cy + 124 * S + li * 22 * S, D(400, 13.5), C.grey);
+    });
+    ctx.restore();
+  });
+
+  reveal('沙箱在轮次之间暂停；长任务，让它提交并推送进行中的工作。', 900 * S, 780 * S, 11.5, MONO(400, 11.5), seg(u, 1.6, 2.0), C.grey, { spacing: '0.01em' });
+}
+
+// ── 10 · outro ────────────────────────────────────────────────────────────
+function drawOutro(u) {
+  const kA = seg(u, 0.1, 0.5);
+  reveal('把工作交给对话，', M, 380 * S, 82, D(600, 82), kA, C.ink, { spacing: '0.01em' });
+  reveal('回来收 PR。', M, 486 * S, 82, D(600, 82), seg(u, 0.28, 0.68), C.ink, { spacing: '0.01em' });
+  reveal('项目负责协调，线程负责干活，你负责决定。', M, 566 * S, 21, D(400, 21), seg(u, 0.55, 0.9), C.grey);
+
+  const kw = seg(u, 0.7, 1.1);
+  reveal('PROJECTS', M, 806 * S, 76, D(600, 76), kw, C.ink, { spacing: '0.02em' });
+  const tw = measure('PROJECTS', D(600, 76), '0.02em');
+  ctx.save(); ctx.globalAlpha = kw; ctx.fillStyle = C.green;
+  ctx.beginPath(); ctx.arc(M + tw + 26 * S, 780 * S, 12 * S, 0, TAU); ctx.fill(); ctx.restore();
+
+  const k = spring(u - 0.9, { freq: 3.0, damp: 0.88 });
+  if (k <= 0.004) return;
+  const x = 1180 * S, y = 300 * S, w = 660 * S, h = 300 * S;
+  ctx.save(); ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 18 * S);
+  ctx.fillStyle = C.white; rr(x, y, w, h, 4 * S); ctx.fill();
+  ctx.strokeStyle = C.hair2; ctx.lineWidth = 1 * S; rr(x, y, w, h, 4 * S); ctx.stroke();
+  T('官方文档', x + 26 * S, y + 34 * S, MONO(600, 9), C.grey, { spacing: '0.16em' });
+  T('code.claude.com/docs/zh-CN/', x + 26 * S, y + 82 * S, MONO(600, 15), C.ink, { spacing: '0.01em' });
+  T('claude-projects', x + 26 * S, y + 106 * S, MONO(600, 15), C.ink, { spacing: '0.01em' });
+  rule(x + 26 * S, y + 130 * S, x + w - 26 * S, y + 130 * S, C.hair, 1);
+  T('公开测试版', x + 26 * S, y + 162 * S, MONO(400, 10), C.green, { spacing: '0.1em' });
+  T('Pro · Max · Ultra · Team · Enterprise', x + 26 * S, y + 184 * S, D(400, 12), C.ink);
+  T('claude.ai/code · 桌面应用 · 移动应用', x + 26 * S, y + 214 * S, D(400, 12), C.grey);
+  T('终端 CLI / VS Code / JetBrains 暂不支持', x + 26 * S, y + 242 * S, D(400, 12), C.grey);
+  ctx.restore();
+
+  const kn = seg(u, 2.0, 2.4);
+  T('事实来自官方文档 · 本片由 motion-showreel 制作', M, 902 * S, MONO(400, 9), C.grey, { spacing: '0.1em', alpha: kn });
+}
+
+window.DUR = DUR;
+window.render = t => {
+  ctx.save();
+  ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
+  if (t < 6) {
+    drawSlate(t);
+  } else {
+    const ch = chapterAt(t);
+    const u = t - ch.p.t;
+    const Z = {
+      what: [1400, 470, 0.014], when: [1370, 470, 0.012], anatomy: [1350, 470, 0.012],
+      create: [1370, 470, 0.012], start: [1370, 470, 0.012], day: [1370, 470, 0.012],
+      context: [1370, 470, 0.012], limits: [1370, 470, 0.012], outro: [1400, 620, 0.010],
+    }[ch.p.id];
+    const z = 1 + Z[2] * clamp(u / 6);
+    ctx.save();
+    ctx.translate(Z[0] * S, Z[1] * S); ctx.scale(z, z); ctx.translate(-Z[0] * S, -Z[1] * S);
+    if (ch.p.id === 'what') drawWhat(u);
+    else if (ch.p.id === 'when') drawWhen(u);
+    else if (ch.p.id === 'anatomy') drawAnatomy(u);
+    else if (ch.p.id === 'create') drawCreate(u);
+    else if (ch.p.id === 'start') drawThreadStart(u);
+    else if (ch.p.id === 'day') drawDay(u);
+    else if (ch.p.id === 'context') drawContext(u);
+    else if (ch.p.id === 'limits') drawLimits(u);
+    else drawOutro(u);
+    ctx.restore();
+    chrome(t, false);
+  }
+  ctx.restore();
+};
+
+const src = document.querySelectorAll('script')[1].textContent;
+const cjk = [...new Set((src.match(/[\u4e00-\u9fff]/g) || []))].join('');
+await Promise.all([
+  document.fonts.load(`700 ${Math.round(100 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`600 ${Math.round(20 * S)}px "Noto Sans SC"`, cjk),
+  document.fonts.load(`400 ${Math.round(20 * S)}px "Noto Sans SC"`, cjk),
+]);
+await loadFonts([D(700, 68), D(400, 20), D(600, 20), MONO(400, 12), MONO(600, 12)]);
+window.render(0);
+window.READY = true;
+</script>
+</body>
+</html>
