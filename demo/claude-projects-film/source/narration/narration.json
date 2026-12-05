@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "source": {
+    "type": "user-script",
+    "provenance": "agent-drafted-at-user-request",
+    "note": "Script drafted by the agent when the user asked for a narrated cut; the user has not edited it.",
+    "file": "narration/script.txt",
+    "sha256": "c07eac78b5357c5d3ebb549ddf95d2f908e66b7577c19d9602122e302eca482a",
+    "tts": {
+      "provider": "edge-tts",
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+0%"
+    }
+  },
+  "alignment": "tts-segments",
+  "duration": 60.0,
+  "file": "audio/narration.wav",
+  "audioSha256": "41cbc23ded60dca664f0466caa3a20dabfc2359d9b9030e8d4918dfff65da9be",
+  "segments": [
+    {
+      "id": "s1",
+      "text": "一个对话，一队并行线程。",
+      "start": 0.45,
+      "end": 3.858
+    },
+    {
+      "id": "s2",
+      "text": "共享工作区：接活、派线程、收结果。",
+      "start": 6.45,
+      "end": 11.442
+    },
+    {
+      "id": "s3",
+      "text": "跨仓库、要调研、要跑几天，才值得开项目。",
+      "start": 12.45,
+      "end": 17.586
+    },
+    {
+      "id": "s4",
+      "text": "一个协调者，一队线程，一张总览。",
+      "start": 18.45,
+      "end": 22.866
+    },
+    {
+      "id": "s5",
+      "text": "三个字段，一段项目说明，就建好了。",
+      "start": 24.45,
+      "end": 28.794
+    },
+    {
+      "id": "s6",
+      "text": "线程自带仓库、说明、记忆和环境。",
+      "start": 30.45,
+      "end": 34.938
+    },
+    {
+      "id": "s7",
+      "text": "四种状态：等审查、等你、在跑、已完成。",
+      "start": 36.45,
+      "end": 41.778
+    },
+    {
+      "id": "s8",
+      "text": "说明管规则，记忆管决定，提交管代码。",
+      "start": 42.45,
+      "end": 46.794
+    },
+    {
+      "id": "s9",
+      "text": "只认 GitHub，IDE 里还没有，也还不能共享。",
+      "start": 48.45,
+      "end": 53.106
+    },
+    {
+      "id": "s10",
+      "text": "把工作交给对话，回来收 PR。",
+      "start": 54.45,
+      "end": 57.786
+    }
+  ],
+  "missing": []
+}
