@@ -5,7 +5,7 @@
 交付的不是成片，是能重建的源码。
 
 - 视频：`motion-showreel-film.mp4`（60.000 s · 1920×1080 · 30 fps · H.264 + AAC）
-- 海报：`poster.png`（第 57 秒，字标与 MP4 卡片）
+- 海报：`poster.png`（第 58 秒，字标与 MP4 卡片）
 - 源码：`source/`（`index.html`、`timeline.js`、`score.mjs`、`build.sh`、字体）
 - 需求与分镜：`brief.md`
 
